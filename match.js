@@ -77,6 +77,94 @@
     { type: "name", label: "Same name", normalize: normalizeName },
   ];
 
+  // True when two strings differ by one typed character: one added, one missing,
+  // one wrong, or two neighbours swapped.
+  function oneEditApart(a, b) {
+    if (a === b) return false;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var start = 0;
+    while (start < a.length && start < b.length && a[start] === b[start]) start++;
+    var endA = a.length;
+    var endB = b.length;
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+      endA--;
+      endB--;
+    }
+    var leftA = a.slice(start, endA);
+    var leftB = b.slice(start, endB);
+    if (leftA.length + leftB.length === 1) return true;
+    if (leftA.length === 1 && leftB.length === 1) return true;
+    return leftA.length === 2 && leftB.length === 2 && leftA[0] === leftB[1] && leftA[1] === leftB[0];
+  }
+
+  // Finds pairs of different names that are probably the same name typed two
+  // ways: "Lantern Fish" and "Lanternfish", or "Brightwell" and "Brightwel".
+  // names: the distinct cleaned names. Returns pairs of positions in that list.
+  //
+  // Names are compared only when they start or end with the same three
+  // letters, which keeps a large file fast. Short names and names that differ
+  // in their digits ("Store 12", "Store 13") are never paired.
+  function closeNamePairs(names) {
+    var MIN_LENGTH = 6;
+    var MAX_BLOCK = 300;
+    var pairs = [];
+    var seen = new Set();
+    var compact = names.map(function (name) {
+      return name.replace(/ /g, "");
+    });
+    var digits = compact.map(function (name) {
+      return name.replace(/\D/g, "");
+    });
+
+    function add(a, b) {
+      var key = a < b ? a + ":" + b : b + ":" + a;
+      if (seen.has(key)) return;
+      seen.add(key);
+      pairs.push(a < b ? [a, b] : [b, a]);
+    }
+
+    // Same letters, different spacing.
+    var bySquashed = new Map();
+    compact.forEach(function (name, index) {
+      if (name.length < MIN_LENGTH) return;
+      if (!bySquashed.has(name)) bySquashed.set(name, []);
+      bySquashed.get(name).push(index);
+    });
+    var distinct = [];
+    bySquashed.forEach(function (members) {
+      for (var i = 1; i < members.length; i++) add(members[0], members[i]);
+      distinct.push(members[0]);
+    });
+
+    // One character apart.
+    [
+      function (name) {
+        return "^" + name.slice(0, 3);
+      },
+      function (name) {
+        return "$" + name.slice(-3);
+      },
+    ].forEach(function (blockKey) {
+      var blocks = new Map();
+      distinct.forEach(function (index) {
+        var key = blockKey(compact[index]);
+        if (!blocks.has(key)) blocks.set(key, []);
+        blocks.get(key).push(index);
+      });
+      blocks.forEach(function (members) {
+        if (members.length < 2 || members.length > MAX_BLOCK) return;
+        for (var i = 0; i < members.length; i++) {
+          for (var j = i + 1; j < members.length; j++) {
+            var a = members[i];
+            var b = members[j];
+            if (digits[a] === digits[b] && oneEditApart(compact[a], compact[b])) add(a, b);
+          }
+        }
+      });
+    });
+    return pairs;
+  }
+
   // Union-find: tracks which records have been linked into the same group.
   function makeSets(size) {
     var parent = [];
@@ -101,8 +189,11 @@
   // records: [{ name, website, email, phone }], any field may be missing.
   // options.maxShared: a value shared by more records than this is treated as
   // too common to mean anything (a switchboard number, a parent company site).
+  // options.closeNames: also link names that are spelled almost the same.
   function findDuplicates(records, options) {
     var maxShared = (options && options.maxShared) || 25;
+    var closeNames = Boolean(options && options.closeNames);
+    var membersByName = new Map();
     var sets = makeSets(records.length);
     var links = [];
     var tooCommon = [];
@@ -124,7 +215,27 @@
         for (var i = 1; i < members.length; i++) sets.union(members[0], members[i]);
         links.push({ type: signal.type, label: signal.label, value: value, members: members });
       });
+      if (signal.type === "name") {
+        byValue.forEach(function (members, value) {
+          if (members.length <= maxShared) membersByName.set(value, members);
+        });
+      }
     });
+
+    if (closeNames) {
+      var names = Array.from(membersByName.keys());
+      closeNamePairs(names).forEach(function (pair) {
+        var first = membersByName.get(names[pair[0]]);
+        var second = membersByName.get(names[pair[1]]);
+        sets.union(first[0], second[0]);
+        links.push({
+          type: "closeName",
+          label: "Similar name",
+          value: names[pair[0]] + " / " + names[pair[1]],
+          members: first.concat(second),
+        });
+      });
+    }
 
     var groupsByRoot = new Map();
     records.forEach(function (record, index) {
@@ -150,6 +261,8 @@
       });
       // An exact email match, or agreement on two different kinds of signal, is strong.
       // A single shared name, website, or phone is worth a look but may be legitimate.
+      // A similar name is a guess, so it never makes a group strong.
+      delete types.closeName;
       group.confidence = types.email || Object.keys(types).length >= 2 ? "strong" : "review";
       groups.push(group);
     });
@@ -179,6 +292,67 @@
     };
   }
 
+  // Suggests which record in each group to keep when the rest are merged into it.
+  // rows: the file's rows, each an array of cells.
+  // options.rule: "complete" keeps the record with the most filled-in cells.
+  //   "oldest" and "newest" go by the date in options.dateColumn, and fall back
+  //   to the most complete record when no date in the group can be read.
+  // Ties go to the record that comes first in the file.
+  // Returns one row position per group, in the same order as the groups.
+  function chooseKeepers(groups, rows, options) {
+    var rule = (options && options.rule) || "complete";
+    var dateColumn = options && options.dateColumn >= 0 ? options.dateColumn : -1;
+
+    function filled(index) {
+      var count = 0;
+      rows[index].forEach(function (cell) {
+        if (!isPlaceholder(text(cell))) count++;
+      });
+      return count;
+    }
+    function time(index) {
+      if (dateColumn < 0) return NaN;
+      var value = text(rows[index][dateColumn]);
+      return value === "" ? NaN : Date.parse(value);
+    }
+
+    return groups.map(function (group) {
+      var best = -1;
+      if (rule === "oldest" || rule === "newest") {
+        var bestTime = NaN;
+        group.members.forEach(function (member) {
+          var when = time(member);
+          if (isNaN(when)) return;
+          if (isNaN(bestTime) || (rule === "oldest" ? when < bestTime : when > bestTime)) {
+            bestTime = when;
+            best = member;
+          }
+        });
+        if (best !== -1) return best;
+      }
+      var bestFilled = -1;
+      group.members.forEach(function (member) {
+        var count = filled(member);
+        if (count > bestFilled) {
+          bestFilled = count;
+          best = member;
+        }
+      });
+      return best;
+    });
+  }
+
+  // Guesses which column holds dates such as "Created Date". Returns -1 if none.
+  function guessDateColumn(headers) {
+    var patterns = [/^created(\s*(date|at|on))?$/i, /creat/i, /date|modified|updated/i];
+    for (var p = 0; p < patterns.length; p++) {
+      for (var i = 0; i < headers.length; i++) {
+        if (patterns[p].test(headers[i].trim())) return i;
+      }
+    }
+    return -1;
+  }
+
   // Guesses which column holds each signal from its header text.
   function guessColumns(headers) {
     var patterns = {
@@ -204,7 +378,12 @@
 
   var api = {
     findDuplicates: findDuplicates,
+    chooseKeepers: chooseKeepers,
     guessColumns: guessColumns,
+    guessDateColumn: guessDateColumn,
+    isPlaceholder: function (value) {
+      return isPlaceholder(text(value));
+    },
     normalizeName: normalizeName,
     normalizeDomain: normalizeDomain,
     normalizeEmail: normalizeEmail,

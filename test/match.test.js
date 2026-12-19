@@ -171,3 +171,87 @@ test("column guesses read common CRM headers", () => {
   });
   assert.deepEqual(guessColumns(["a", "b"]), { name: -1, website: -1, email: -1, phone: -1 });
 });
+
+test("close names are off unless asked for", () => {
+  const records = [{ name: "Lanternfish Media" }, { name: "Lantern Fish Media" }];
+  assert.equal(findDuplicates(records).groups.length, 0);
+  assert.equal(findDuplicates(records, { closeNames: true }).groups.length, 1);
+});
+
+test("close names catch spacing, one wrong letter, and swapped letters", () => {
+  const groups = (a, b) => findDuplicates([{ name: a }, { name: b }], { closeNames: true }).groups;
+  assert.equal(groups("Lantern Fish Media", "Lanternfish Media").length, 1);
+  assert.equal(groups("Brightwell Analytics", "Brightwel Analytics").length, 1);
+  assert.equal(groups("Brightwell Analytics", "Brightwall Analytics").length, 1);
+  assert.equal(groups("Recieve Logistics", "Receive Logistics").length, 1);
+  assert.equal(groups("Xrightwell Analytics", "Brightwell Analytics").length, 1);
+});
+
+test("close names leave short names, numbered names, and bigger differences alone", () => {
+  const groups = (a, b) => findDuplicates([{ name: a }, { name: b }], { closeNames: true }).groups;
+  assert.equal(groups("Acme", "Acne").length, 0);
+  assert.equal(groups("Store 12 Outlet", "Store 13 Outlet").length, 0);
+  assert.equal(groups("Harbor Logistics", "Harbour Logistix").length, 0);
+  assert.equal(groups("Northgate Dental", "Southgate Dental").length, 0);
+});
+
+test("a similar name alone never makes a strong match", () => {
+  const alone = findDuplicates([{ name: "Lanternfish" }, { name: "Lantern Fish" }], { closeNames: true });
+  assert.equal(alone.groups[0].confidence, "review");
+  assert.equal(alone.groups[0].reasons[0].label, "Similar name");
+  const withPhone = findDuplicates(
+    [
+      { name: "Lanternfish", phone: "555-010-0111" },
+      { name: "Lantern Fish", phone: "555 010 0111" },
+    ],
+    { closeNames: true },
+  );
+  assert.equal(withPhone.groups[0].confidence, "review");
+});
+
+test("close names stay fast on a large file", () => {
+  const records = [];
+  for (let i = 0; i < 100000; i++) records.push({ name: `Harbor Pine Holdings ${i % 70000} group` });
+  const started = Date.now();
+  findDuplicates(records, { closeNames: true });
+  assert.ok(Date.now() - started < 5000);
+});
+
+const { chooseKeepers, guessDateColumn } = require("../match.js");
+
+test("the keeper is the most complete record, with ties going to the first", () => {
+  const rows = [
+    ["A", "", "", ""],
+    ["A", "a.example", "555-010-0101", "N/A"],
+    ["A", "a.example", "", "Tampa"],
+    ["B", "", "", ""],
+    ["B", "", "", ""],
+  ];
+  const groups = [{ members: [0, 1, 2] }, { members: [3, 4] }];
+  assert.deepEqual(chooseKeepers(groups, rows), [1, 3]);
+});
+
+test("the keeper can be the oldest or newest by a date column", () => {
+  const rows = [
+    ["A", "2024-03-01", "x", "y"],
+    ["A", "2021-06-15", "", ""],
+    ["A", "", "x", "y"],
+  ];
+  const groups = [{ members: [0, 1, 2] }];
+  assert.deepEqual(chooseKeepers(groups, rows, { rule: "oldest", dateColumn: 1 }), [1]);
+  assert.deepEqual(chooseKeepers(groups, rows, { rule: "newest", dateColumn: 1 }), [0]);
+});
+
+test("the keeper falls back to completeness when no date can be read", () => {
+  const rows = [
+    ["A", "soon", ""],
+    ["A", "", "x"],
+  ];
+  assert.deepEqual(chooseKeepers([{ members: [0, 1] }], rows, { rule: "oldest", dateColumn: 1 }), [0]);
+  assert.deepEqual(chooseKeepers([{ members: [0, 1] }], rows, { rule: "oldest", dateColumn: -1 }), [0]);
+});
+
+test("guesses the date column from its header", () => {
+  assert.equal(guessDateColumn(["Name", "Last Modified Date", "Created Date"]), 2);
+  assert.equal(guessDateColumn(["Name", "Email"]), -1);
+});
