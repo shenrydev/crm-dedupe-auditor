@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "csv.js", "match.js", "sample.js", "app.js"];
+const scripts = ["guard.js", "csv.js", "match.js", "health.js", "sample.js", "app.js"];
 const html = read("index.html");
 
 test("the page forbids all network requests and unsafe script sinks", () => {

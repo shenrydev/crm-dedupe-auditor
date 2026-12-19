@@ -60,6 +60,15 @@
       });
       select.value = String(guess[type]);
     });
+    var dates = byId("keep-date");
+    dates.textContent = "";
+    parsed.headers.forEach(function (header, index) {
+      var option = make("option", "", header);
+      option.value = String(index);
+      dates.appendChild(option);
+    });
+    var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
+    dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
     byId("mapping").hidden = false;
     run(true);
@@ -112,11 +121,50 @@
       });
       return record;
     });
-    state.result = window.DedupeMatch.findDuplicates(records);
+    state.result = window.DedupeMatch.findDuplicates(records, {
+      closeNames: byId("close-names").checked && map.name >= 0,
+    });
     state.shown = PAGE;
+    chooseKeepers();
     render();
+    renderHealth(map);
     byId("results").hidden = false;
     if (moveFocus) byId("step-results").focus({ preventScroll: true });
+  }
+
+  // Marks one record in each group as the one to keep.
+  function chooseKeepers() {
+    var rule = byId("keep-rule").value;
+    byId("keep-date-field").hidden = rule === "complete";
+    var keepers = window.DedupeMatch.chooseKeepers(state.result.groups, state.rows, {
+      rule: rule,
+      dateColumn: Number(byId("keep-date").value),
+    });
+    state.result.groups.forEach(function (group, index) {
+      group.keeper = keepers[index];
+    });
+  }
+
+  function action(group, member) {
+    return member === group.keeper ? "Keep" : "Merge into row " + (group.keeper + 2);
+  }
+
+  function renderHealth(map) {
+    var body = byId("health-rows");
+    body.textContent = "";
+    var total = state.rows.length;
+    window.DedupeHealth.profile(state.headers, state.rows, map).forEach(function (column) {
+      var row = make("tr");
+      row.appendChild(make("td", "", column.header));
+      row.appendChild(make("td", "", Math.round(column.fillRate) + "% (" + count.format(column.filled) + ")"));
+      row.appendChild(make("td", "", count.format(column.empty)));
+      row.appendChild(make("td", "", count.format(column.placeholders)));
+      row.appendChild(
+        make("td", "", column.problems > 0 ? count.format(column.problems) + " " + column.problemLabel : column.problemLabel ? "None" : ""),
+      );
+      body.appendChild(row);
+    });
+    byId("health").hidden = total === 0;
   }
 
   function visibleGroups() {
@@ -187,6 +235,7 @@
       var table = make("table");
       var headRow = make("tr");
       headRow.appendChild(make("th", "", "Row"));
+      headRow.appendChild(make("th", "", "Suggested"));
       shownTypes.forEach(function (type) {
         headRow.appendChild(make("th", "", state.headers[map[type]]));
       });
@@ -198,6 +247,9 @@
         var row = make("tr");
         // Row numbers match the file as a spreadsheet shows it: the header is row 1.
         row.appendChild(make("td", "", String(member + 2)));
+        var suggested = make("td");
+        suggested.appendChild(make("span", member === group.keeper ? "keep" : "merge", action(group, member)));
+        row.appendChild(suggested);
         shownTypes.forEach(function (type) {
           row.appendChild(make("td", "", state.rows[member][map[type]]));
         });
@@ -218,7 +270,7 @@
   // The download is built in the browser and saved straight to the device.
   function exportGroups() {
     if (!state.result) return;
-    var rows = [["Group", "Match", "Why", "Row in file"].concat(state.headers)];
+    var rows = [["Group", "Match", "Why", "Suggested action", "Row in file"].concat(state.headers)];
     visibleGroups().forEach(function (group, index) {
       var why = group.reasons
         .map(function (reason) {
@@ -227,7 +279,13 @@
         .join("; ");
       group.members.forEach(function (member) {
         rows.push(
-          [index + 1, group.confidence === "strong" ? "Strong match" : "Needs review", why, member + 2].concat(
+          [
+            index + 1,
+            group.confidence === "strong" ? "Strong match" : "Needs review",
+            why,
+            (group.confidence === "strong" ? "" : "Review first: ") + action(group, member),
+            member + 2,
+          ].concat(
             state.rows[member],
           ),
         );
@@ -280,6 +338,16 @@
   TYPES.forEach(function (type) {
     byId("col-" + type).addEventListener("change", function () {
       run(false);
+    });
+  });
+  byId("close-names").addEventListener("change", function () {
+    run(false);
+  });
+  ["keep-rule", "keep-date"].forEach(function (id) {
+    byId(id).addEventListener("change", function () {
+      if (!state.result) return;
+      chooseKeepers();
+      renderGroups();
     });
   });
   byId("filter").addEventListener("change", function () {

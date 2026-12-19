@@ -75,6 +75,28 @@
             <select id="col-phone"></select>
           </div>
         </div>
+        <div class="options">
+          <div class="check">
+            <input id="close-names" type="checkbox" />
+            <label for="close-names">Also match names spelled almost the same</label>
+            <p class="help">
+              Catches "Lantern Fish" and "Lanternfish", or one mistyped letter. These are guesses,
+              so they are always marked "Needs review".
+            </p>
+          </div>
+          <div class="field">
+            <label for="keep-rule">When merging, suggest keeping</label>
+            <select id="keep-rule">
+              <option value="complete">The most complete record</option>
+              <option value="oldest">The oldest record</option>
+              <option value="newest">The newest record</option>
+            </select>
+          </div>
+          <div class="field" id="keep-date-field" hidden>
+            <label for="keep-date">Date column</label>
+            <select id="keep-date"></select>
+          </div>
+        </div>
         <p id="mapping-error" class="error" role="alert" hidden></p>
       </section>
 
@@ -105,6 +127,28 @@
           <p class="help" id="too-common-intro"></p>
           <ul id="too-common-list" class="help"></ul>
         </div>
+
+        <details id="health">
+          <summary>Data health: how complete and clean each column is</summary>
+          <p class="help">
+            "Filled" counts cells with a real value. Placeholders are entries such as "N/A" or
+            "unknown". Problems are checked only on the columns you matched on.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Column</th>
+                  <th>Filled</th>
+                  <th>Empty</th>
+                  <th>Placeholders</th>
+                  <th>Problems</th>
+                </tr>
+              </thead>
+              <tbody id="health-rows"></tbody>
+            </table>
+          </div>
+        </details>
 
         <div id="group-tools" class="actions">
           <div class="field inline">
@@ -138,6 +182,7 @@
 
     <script src="csv.js"></script>
     <script src="match.js"></script>
+    <script src="health.js"></script>
     <script src="sample.js"></script>
     <script src="app.js"></script>
   </body>
