@@ -15,7 +15,10 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Matches the way a person would:** "Harbor & Pine Logistics" and "Harbor and Pine Logistics, Inc." are the same company. So are `https://www.site.example/contact` and `site.example`, and `(555) 010-0101` and `555.010.0101`.
 - **Shows why:** every group lists what its records share.
 - **Sorts by confidence:** "Strong match" for groups you can merge with a quick look, "Needs review" for the ones that need a person.
-- **Exports the groups:** download a CSV with every original column plus group number, confidence, and reason.
+- **Suggests which record to keep:** the most complete one, the oldest, or the newest. Every other record in the group is marked "Merge into row N".
+- **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
+- **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
+- **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, and suggested action.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
 Press **Try it with sample data** on the page to see it work on made-up records first.
@@ -64,6 +67,28 @@ Two records land in the same group when they share any cleaned value. Groups cha
 - **Strong match:** the group shares an email, or shares two or more kinds of value (for example name and phone).
 - **Needs review:** the group shares only one thing that is not an email. Two branches of one company can share a website. Two different companies can share a name.
 
+**Names spelled almost the same (optional)**
+
+Tick "Also match names spelled almost the same" to add a looser name check. Two names match when, after cleaning, they are:
+
+- the same letters with different spacing (`Lantern Fish` and `Lanternfish`), or
+- one typed character apart: one extra, one missing, one wrong, or two neighbours swapped (`Halcyon Freight` and `Halcyon Frieght`).
+
+Names shorter than six letters are left alone, and so are names that differ in their numbers (`Store 12` and `Store 13`). A similar name is a guess, so it never makes a group a strong match. It is off by default.
+
+**Which record to keep**
+
+Each group gets one record marked "Keep". Pick the rule under the column picker:
+
+- **The most complete record** (default): the one with the most filled-in cells across every column in the file. Ties go to the record that comes first.
+- **The oldest or the newest record:** by a date column you choose. Dates are read the way your browser reads them. `2024-03-01` always works. `03/01/2024` is read as month first. If no date in a group can be read, the most complete record is used.
+
+This is a suggestion for whoever does the merge. For "Needs review" groups the export says "Review first".
+
+**Data health**
+
+Open "Data health" in the results to see, for every column, how many cells are filled, empty, or placeholders. For the columns you matched on, it also counts emails, websites, and phone numbers that cannot be used.
+
 **What it skips on purpose**
 
 - Blank cells and placeholders such as `N/A`, `unknown`, `test`, and `000-000-0000`.
@@ -71,7 +96,7 @@ Two records land in the same group when they share any cleaned value. Groups cha
 
 **What it does not do**
 
-- Fuzzy spelling. `Lanternfish` and `Lantern Fish` match only if they share something else, such as a website.
+- Loose fuzzy matching. The optional name check allows one typed character of difference and no more. `Harbor Logistics` and `Harbour Logistix` will not match on name.
 - Free email domains. It matches on the full email address, never on `gmail.com` alone. If you map a website column that holds free email domains, expect to see them in the skipped list.
 - Merging. It finds duplicates and hands you a list.
 
@@ -93,12 +118,13 @@ node --test
 |---|---|
 | `index.html` | The page |
 | `csv.js` | Reads and writes CSV, with no dependencies |
-| `match.js` | Cleans values and groups duplicates |
+| `match.js` | Cleans values, groups duplicates, and picks the record to keep |
+| `health.js` | Measures how complete and clean each column is |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the reader, the matching, and the security promises |
+| `test/` | Tests for the reader, the matching, the data health check, and the security promises |
 
 ## Want a database that stays clean?
 

@@ -16,7 +16,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
 2. Load a file. No requests appear.
-3. Read the source. It is six small files: `index.html`, `guard.js`, `csv.js`, `match.js`, `sample.js`, `app.js`.
+3. Read the source. It is seven small files: `index.html`, `guard.js`, `csv.js`, `match.js`, `health.js`, `sample.js`, `app.js`.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. It works the same.
 
