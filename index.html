@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nothing on this page may contact any server. The browser enforces this. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>CRM Dedupe Auditor</title>
+    <meta
+      name="description"
+      content="Find duplicate records in a CRM export. Your file is read in your browser and never uploaded. No signup, no tracking."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="guard.js"></script>
+  </head>
+  <body>
+    <p class="framed-note">
+      This tool only runs on its own page.
+      <a href="https://shenrydev.github.io/crm-dedupe-auditor/" target="_top" rel="noopener">Open the CRM Dedupe Auditor</a>.
+    </p>
+    <noscript><p class="noscript-note">This tool needs JavaScript. All of it runs in your browser.</p></noscript>
+    <main>
+      <header>
+        <p class="eyebrow">Open source GTM tool</p>
+        <h1>CRM Dedupe Auditor</h1>
+        <p class="lede">
+          Find the duplicate accounts and contacts hiding in your CRM. Export a CSV, drop it here,
+          and see which records are the same company or person entered more than once.
+        </p>
+        <p class="privacy">
+          <span class="dot" aria-hidden="true"></span>
+          Your file is read in your browser and never uploaded. Nothing leaves this page.
+        </p>
+      </header>
+
+      <section class="panel" aria-labelledby="step-file">
+        <h2 id="step-file">1. Choose a file</h2>
+        <label id="drop" class="drop" for="file">
+          <span class="drop-title">Drop a CSV export here, or click to choose one</span>
+          <span class="help">Accounts, contacts, or leads. Up to 50 MB and 200,000 records.</span>
+        </label>
+        <input id="file" class="offscreen" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
+        <div class="actions">
+          <button type="button" id="sample" class="button">Try it with sample data</button>
+          <span id="file-status" class="help" role="status"></span>
+        </div>
+        <p id="file-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="mapping" class="panel" aria-labelledby="step-columns" hidden>
+        <h2 id="step-columns">2. Match on these columns</h2>
+        <p class="help">
+          Pick the column for each one you have. Records are compared on whatever you choose. Leave
+          the rest as "Not used".
+        </p>
+        <div class="columns">
+          <div class="field">
+            <label for="col-name">Name</label>
+            <select id="col-name"></select>
+          </div>
+          <div class="field">
+            <label for="col-website">Website</label>
+            <select id="col-website"></select>
+          </div>
+          <div class="field">
+            <label for="col-email">Email</label>
+            <select id="col-email"></select>
+          </div>
+          <div class="field">
+            <label for="col-phone">Phone</label>
+            <select id="col-phone"></select>
+          </div>
+        </div>
+        <p id="mapping-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="results" class="panel" aria-labelledby="step-results" hidden>
+        <h2 id="step-results" tabindex="-1">3. Results</h2>
+        <p class="headline-label" id="headline-label">Records that look like duplicates</p>
+        <p class="headline" id="headline">0</p>
+        <dl class="stats">
+          <div>
+            <dt>Records checked</dt>
+            <dd id="stat-records">0</dd>
+          </div>
+          <div>
+            <dt>Duplicate groups</dt>
+            <dd id="stat-groups">0</dd>
+          </div>
+          <div>
+            <dt>Strong matches</dt>
+            <dd id="stat-strong">0</dd>
+          </div>
+          <div>
+            <dt>Records you could remove</dt>
+            <dd id="stat-extra">0</dd>
+          </div>
+        </dl>
+        <p id="truncated" class="help" hidden></p>
+        <div id="too-common" class="notice" hidden>
+          <p class="help" id="too-common-intro"></p>
+          <ul id="too-common-list" class="help"></ul>
+        </div>
+
+        <div id="group-tools" class="actions">
+          <div class="field inline">
+            <label for="filter">Show</label>
+            <select id="filter">
+              <option value="all">All groups</option>
+              <option value="strong">Strong matches only</option>
+              <option value="review">Needs review only</option>
+            </select>
+          </div>
+          <button type="button" id="export" class="button">Download groups as CSV</button>
+        </div>
+
+        <p id="none" class="help" hidden>No duplicates found on the columns you chose.</p>
+        <div id="groups"></div>
+        <button type="button" id="more" class="button" hidden>Show more groups</button>
+      </section>
+
+      <footer>
+        <p>
+          This tool finds duplicates. It does not change your CRM. Want merge rules and a database
+          that stays clean?
+          <a href="https://seankhenry.com/?intent=project#contact" rel="noopener">Talk to Sean Henry</a>.
+        </p>
+        <p>
+          <a href="https://github.com/shenrydev/crm-dedupe-auditor" rel="noopener">Source on GitHub</a>
+          · MIT license · No cookies, no analytics
+        </p>
+      </footer>
+    </main>
+
+    <script src="csv.js"></script>
+    <script src="match.js"></script>
+    <script src="sample.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
