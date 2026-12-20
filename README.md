@@ -17,8 +17,12 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Sorts by confidence:** "Strong match" for groups you can merge with a quick look, "Needs review" for the ones that need a person.
 - **Suggests which record to keep:** the most complete one, the oldest, or the newest. Every other record in the group is marked "Merge into row N".
 - **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
+- **Matches people, not just companies:** pick first name, last name, and company to find the same person at the same company in a contact or lead list.
+- **Handles free mailboxes:** tick one box to also match on company email domain. Gmail, Yahoo, Outlook and similar are never treated as a company.
+- **Checks a new list before you import it:** load a second CSV and see which rows are already in the first file, and why.
 - **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
 - **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, and suggested action.
+- **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
 Press **Try it with sample data** on the page to see it work on made-up records first.
@@ -76,6 +80,29 @@ Tick "Also match names spelled almost the same" to add a looser name check. Two 
 
 Names shorter than six letters are left alone, and so are names that differ in their numbers (`Store 12` and `Store 13`). A similar name is a guess, so it never makes a group a strong match. It is off by default.
 
+**The same person at the same company**
+
+For contacts and leads, pick the first name, last name, and company columns. Two records match when all three agree after cleaning. `José O'Neil` at `Harbor & Pine Logistics, Inc.` matches `jose ONeil` at `Harbor and Pine Logistics`.
+
+- If there is no company column, or the cell is blank, the company comes from a work email domain, then from the website.
+- A name with no company is never a match. Two different people can share a name.
+- A person match on its own is "Needs review". With a second shared value, such as a phone, it is a strong match.
+- When a file has first and last name columns, the Name picker starts as "Not used". Matching a contact list on company name alone would group every colleague.
+
+**Company email domain (optional)**
+
+Tick "Also match on company email domain" to link records whose emails share a domain, such as `ap@brightwell.example` and `sales@brightwell.example`. Free mailboxes are skipped: `gmail.com`, `yahoo.com`, `outlook.com`, `hotmail.com`, `icloud.com`, `proton.me`, and others, including country versions such as `yahoo.co.uk`. A shared domain never makes a strong match. Use it for account lists. In a list of people it groups colleagues. It is off by default.
+
+The results also say how many records sit on a free mailbox.
+
+**Check a new list against the file**
+
+Step 4 on the page takes a second CSV, such as a lead list you are about to import. Its name, website, email, phone, and person columns are found by their headers. Each row is marked "Already in your file" or "New", with the row it matched and the reason. Filter to the new rows and download them.
+
+- A row counts as already there when any one value matches. Check the reason before you drop it.
+- Similar-name matching is not used here. Only exact matches after cleaning.
+- A value on more than 25 records in the first file is ignored, the same as in the main check.
+
 **Which record to keep**
 
 Each group gets one record marked "Keep". Pick the rule under the column picker:
@@ -97,7 +124,7 @@ Open "Data health" in the results to see, for every column, how many cells are f
 **What it does not do**
 
 - Loose fuzzy matching. The optional name check allows one typed character of difference and no more. `Harbor Logistics` and `Harbour Logistix` will not match on name.
-- Free email domains. It matches on the full email address, never on `gmail.com` alone. If you map a website column that holds free email domains, expect to see them in the skipped list.
+- Nicknames. `Bob` and `Robert` are different first names to this tool.
 - Merging. It finds duplicates and hands you a list.
 
 ## Security
@@ -124,7 +151,7 @@ node --test
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the reader, the matching, the data health check, and the security promises |
+| `test/` | Tests for the reader, the matching, the second-list check, the data health check, and the security promises |
 
 ## Want a database that stays clean?
 

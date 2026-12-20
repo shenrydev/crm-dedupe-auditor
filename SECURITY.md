@@ -4,7 +4,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 ## What this tool does with your file
 
-- The file is read by your browser, on your device. It is never uploaded.
+- The file is read by your browser, on your device. It is never uploaded. The same is true of a second list you check against it.
 - There is no server, no database, no login, no cookies, and no analytics.
 - The page has no third-party scripts, fonts, or images.
 - A content security policy in `index.html` sets `default-src 'none'`. The browser itself refuses any network request the page tries to make, including to this project's author.
