@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const {
   findDuplicates,
   guessColumns,
+  crossCheck,
+  isFreeEmailDomain,
   normalizeName,
   normalizeDomain,
   normalizeEmail,
@@ -157,19 +159,135 @@ test("handles a large file quickly", () => {
 });
 
 test("column guesses read common CRM headers", () => {
+  const none = { firstName: -1, lastName: -1, company: -1 };
   assert.deepEqual(guessColumns(["Id", "Account Name", "Website", "Phone", "Billing City"]), {
     name: 1,
     website: 2,
     email: -1,
     phone: 3,
+    ...none,
   });
   assert.deepEqual(guessColumns(["First Name", "Email Address", "Mobile Phone", "Company"]), {
     name: 3,
     website: -1,
     email: 1,
     phone: 2,
+    ...none,
   });
-  assert.deepEqual(guessColumns(["a", "b"]), { name: -1, website: -1, email: -1, phone: -1 });
+  assert.deepEqual(guessColumns(["a", "b"]), { name: -1, website: -1, email: -1, phone: -1, ...none });
+});
+
+test("a contact file maps first name, last name, and company, and leaves the name column unused", () => {
+  assert.deepEqual(guessColumns(["Contact ID", "First Name", "Last Name", "Company", "Email", "Phone"]), {
+    name: -1,
+    website: -1,
+    email: 4,
+    phone: 5,
+    firstName: 1,
+    lastName: 2,
+    company: 3,
+  });
+  assert.equal(guessColumns(["First Name", "Last Name", "Email"]).name, -1);
+});
+
+test("the same person at the same company is a match, whatever the formatting", () => {
+  const result = findDuplicates([
+    { firstName: "José", lastName: "O'Neil", company: "Harbor & Pine Logistics, Inc." },
+    { firstName: "jose", lastName: "ONeil", company: "Harbor and Pine Logistics" },
+    { firstName: "Jose", lastName: "ONeil", company: "Brightwell Analytics" },
+  ]);
+  assert.equal(result.groups.length, 1);
+  assert.deepEqual(result.groups[0].members, [0, 1]);
+  assert.equal(result.groups[0].reasons[0].type, "person");
+  assert.equal(result.groups[0].confidence, "review");
+});
+
+test("a person's company can come from a work email or a website, never from a free mailbox", () => {
+  const groups = (a, b) => findDuplicates([a, b]).groups.length;
+  const jane = { firstName: "Jane", lastName: "Doe" };
+  assert.equal(groups({ ...jane, email: "jane@acme.example" }, { ...jane, email: "j.doe@acme.example" }), 1);
+  assert.equal(groups({ ...jane, website: "acme.example" }, { ...jane, website: "https://www.acme.example/team" }), 1);
+  assert.equal(groups({ ...jane, email: "jane1@gmail.com" }, { ...jane, email: "jane2@gmail.com" }), 0);
+  assert.equal(groups(jane, jane), 0);
+  assert.equal(groups({ firstName: "Jane", company: "Acme" }, { firstName: "Jane", company: "Acme" }), 0);
+});
+
+test("a person match plus a second signal is a strong match", () => {
+  const result = findDuplicates([
+    { firstName: "Jane", lastName: "Doe", company: "Acme", phone: "555-010-0142" },
+    { firstName: "Jane", lastName: "Doe", company: "Acme Inc", phone: "(555) 010 0142" },
+  ]);
+  assert.equal(result.groups[0].confidence, "strong");
+});
+
+test("free mail providers are recognised, including country versions", () => {
+  for (const domain of ["gmail.com", "Yahoo.com", "yahoo.co.uk", "hotmail.fr", "proton.me"]) assert.ok(isFreeEmailDomain(domain), domain);
+  for (const domain of ["acme.example", "outlooksystems.example", ""]) assert.ok(!isFreeEmailDomain(domain), domain);
+});
+
+test("email domain matching is off unless asked for, and skips free mailboxes", () => {
+  const records = [
+    { email: "ap@brightwell.example" },
+    { email: "sales@brightwell.example" },
+    { email: "one@gmail.com" },
+    { email: "two@gmail.com" },
+  ];
+  assert.equal(findDuplicates(records).groups.length, 0);
+  const result = findDuplicates(records, { emailDomains: true });
+  assert.equal(result.groups.length, 1);
+  assert.deepEqual(result.groups[0].members, [0, 1]);
+  assert.equal(result.groups[0].reasons[0].label, "Same company email domain");
+});
+
+test("a shared email domain never makes a strong match, even with a matching website", () => {
+  const result = findDuplicates(
+    [
+      { email: "ap@brightwell.example", website: "brightwell.example" },
+      { email: "sales@brightwell.example", website: "www.brightwell.example" },
+    ],
+    { emailDomains: true },
+  );
+  assert.equal(result.groups[0].confidence, "review");
+});
+
+test("a free mail provider in the website column is ignored, not reported as too common", () => {
+  const records = [];
+  for (let i = 0; i < 40; i++) records.push({ website: "gmail.com" });
+  const result = findDuplicates(records);
+  assert.equal(result.groups.length, 0);
+  assert.equal(result.tooCommon.length, 0);
+});
+
+test("a second list is checked against the first", () => {
+  const base = [
+    { name: "Harbor & Pine Logistics", website: "harborpine.example", email: "ops@harborpine.example" },
+    { name: "Brightwell Analytics", phone: "555-010-0105" },
+  ];
+  const incoming = [
+    { name: "Harbor and Pine Logistics, Inc." },
+    { name: "New Company", phone: "+1 (555) 010-0105" },
+    { name: "Nobody Yet", email: "hi@nobody.example" },
+    { name: "", email: "" },
+  ];
+  const result = crossCheck(base, incoming);
+  assert.deepEqual(result.rows.map((row) => row.matched), [true, true, false, false]);
+  assert.deepEqual(result.rows.map((row) => row.baseIndex), [0, 1, -1, -1]);
+  assert.equal(result.rows[0].reasons[0].label, "Same name");
+  assert.deepEqual(result.stats, { incoming: 4, matched: 2, fresh: 2, shareMatched: 50 });
+});
+
+test("the cross check ignores values that are too common in the first list", () => {
+  const base = [];
+  for (let i = 0; i < 30; i++) base.push({ phone: "555-010-0100", name: "Branch " + i });
+  const result = crossCheck(base, [{ phone: "555 010 0100" }, { name: "Branch 3" }]);
+  assert.deepEqual(result.rows.map((row) => row.matched), [false, true]);
+});
+
+test("the cross check can use company email domains when asked", () => {
+  const base = [{ email: "ap@brightwell.example" }];
+  const incoming = [{ email: "new.person@brightwell.example" }, { email: "x@gmail.com" }];
+  assert.equal(crossCheck(base, incoming).stats.matched, 0);
+  assert.equal(crossCheck(base, incoming, { emailDomains: true }).stats.matched, 1);
 });
 
 test("close names are off unless asked for", () => {

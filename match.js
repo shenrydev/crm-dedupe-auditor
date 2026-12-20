@@ -70,12 +70,74 @@
     return digits;
   }
 
-  var SIGNALS = [
-    { type: "email", label: "Same email", normalize: normalizeEmail },
-    { type: "website", label: "Same website", normalize: normalizeDomain },
-    { type: "phone", label: "Same phone", normalize: normalizePhone },
-    { type: "name", label: "Same name", normalize: normalizeName },
+  // Mail providers anyone can sign up with. Sharing one says nothing about
+  // which company a record belongs to.
+  var FREE_EMAIL_DOMAINS = [
+    "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "gmx.net", "mail.com",
+    "yandex.com", "zoho.com", "fastmail.com", "hey.com", "qq.com", "163.com", "comcast.net", "verizon.net", "att.net",
   ];
+
+  function isFreeEmailDomain(domain) {
+    domain = text(domain).toLowerCase();
+    if (FREE_EMAIL_DOMAINS.indexOf(domain) !== -1) return true;
+    // Country versions such as yahoo.co.uk and hotmail.fr.
+    return /^(yahoo|hotmail|outlook|live)\.[a-z.]{2,6}$/.test(domain);
+  }
+
+  // The company part of an email address, or "" for a free mail provider.
+  function companyEmailDomain(value) {
+    var email = normalizeEmail(value);
+    if (email === "") return "";
+    var domain = email.slice(email.lastIndexOf("@") + 1);
+    return isFreeEmailDomain(domain) ? "" : domain;
+  }
+
+  // "José" and "jose" both become "jose". "O'Neil" becomes "oneil".
+  function normalizePersonName(value) {
+    var name = text(value);
+    if (isPlaceholder(name)) return "";
+    return name
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "");
+  }
+
+  // One person at one company: first name, last name, and whatever says which
+  // company they are at. A name with no company is not a signal, because two
+  // different people can share a name.
+  function personKey(record) {
+    var first = normalizePersonName(record.firstName);
+    var last = normalizePersonName(record.lastName);
+    if (first === "" || last === "") return "";
+    var company = normalizeName(record.company) || companyEmailDomain(record.email) || websiteKey(record);
+    return company === "" ? "" : first + " " + last + " at " + company;
+  }
+
+  // A website cell that holds a free mail provider is not a company website.
+  function websiteKey(record) {
+    var domain = normalizeDomain(record.website);
+    return isFreeEmailDomain(domain) ? "" : domain;
+  }
+
+  var SIGNALS = [
+    { type: "email", label: "Same email", key: function (record) { return normalizeEmail(record.email); } },
+    { type: "website", label: "Same website", key: websiteKey },
+    { type: "phone", label: "Same phone", key: function (record) { return normalizePhone(record.phone); } },
+    { type: "name", label: "Same name", key: function (record) { return normalizeName(record.name); } },
+    { type: "person", label: "Same person at the same company", key: personKey },
+  ];
+  // Optional. Off unless asked for, because in a list of people it groups colleagues.
+  var EMAIL_DOMAIN_SIGNAL = {
+    type: "emailDomain",
+    label: "Same company email domain",
+    key: function (record) { return companyEmailDomain(record.email); },
+  };
+
+  function activeSignals(options) {
+    return options && options.emailDomains ? SIGNALS.concat([EMAIL_DOMAIN_SIGNAL]) : SIGNALS;
+  }
 
   // True when two strings differ by one typed character: one added, one missing,
   // one wrong, or two neighbours swapped.
@@ -186,7 +248,9 @@
     };
   }
 
-  // records: [{ name, website, email, phone }], any field may be missing.
+  // records: [{ name, website, email, phone, firstName, lastName, company }],
+  // any field may be missing.
+  // options.emailDomains: also link records whose emails share a company domain.
   // options.maxShared: a value shared by more records than this is treated as
   // too common to mean anything (a switchboard number, a parent company site).
   // options.closeNames: also link names that are spelled almost the same.
@@ -198,10 +262,10 @@
     var links = [];
     var tooCommon = [];
 
-    SIGNALS.forEach(function (signal) {
+    activeSignals(options).forEach(function (signal) {
       var byValue = new Map();
       records.forEach(function (record, index) {
-        var value = signal.normalize(record[signal.type]);
+        var value = signal.key(record);
         if (value === "") return;
         if (!byValue.has(value)) byValue.set(value, []);
         byValue.get(value).push(index);
@@ -261,8 +325,10 @@
       });
       // An exact email match, or agreement on two different kinds of signal, is strong.
       // A single shared name, website, or phone is worth a look but may be legitimate.
-      // A similar name is a guess, so it never makes a group strong.
+      // A similar name is a guess, and a shared email domain says the same thing
+      // a shared website does, so neither makes a group strong.
       delete types.closeName;
+      delete types.emailDomain;
       group.confidence = types.email || Object.keys(types).length >= 2 ? "strong" : "review";
       groups.push(group);
     });
@@ -288,6 +354,50 @@
         // If every group were merged down to one record, this many would go away.
         extraRecords: inGroups - groups.length,
         shareAffected: records.length === 0 ? 0 : (inGroups / records.length) * 100,
+      },
+    };
+  }
+
+  // Checks a second list against the first: which incoming records already
+  // exist in the base list. Uses the same exact signals as findDuplicates.
+  // Similar-name matching is not used here.
+  // Returns one entry per incoming record: { matched, baseIndex, reasons }.
+  // baseIndex is the first base record it matched, or -1.
+  function crossCheck(base, incoming, options) {
+    var maxShared = (options && options.maxShared) || 25;
+    var signals = activeSignals(options).map(function (signal) {
+      var byValue = new Map();
+      base.forEach(function (record, index) {
+        var value = signal.key(record);
+        if (value === "") return;
+        if (!byValue.has(value)) byValue.set(value, []);
+        byValue.get(value).push(index);
+      });
+      return { signal: signal, byValue: byValue };
+    });
+    var matchedCount = 0;
+    var rows = incoming.map(function (record) {
+      var reasons = [];
+      var baseIndex = -1;
+      signals.forEach(function (entry) {
+        var value = entry.signal.key(record);
+        if (value === "") return;
+        var members = entry.byValue.get(value);
+        // A value on too many base records is a default, not a match.
+        if (!members || members.length > maxShared) return;
+        reasons.push({ type: entry.signal.type, label: entry.signal.label, value: value, count: members.length });
+        if (baseIndex === -1) baseIndex = members[0];
+      });
+      if (reasons.length > 0) matchedCount++;
+      return { matched: reasons.length > 0, baseIndex: baseIndex, reasons: reasons };
+    });
+    return {
+      rows: rows,
+      stats: {
+        incoming: incoming.length,
+        matched: matchedCount,
+        fresh: incoming.length - matchedCount,
+        shareMatched: incoming.length === 0 ? 0 : (matchedCount / incoming.length) * 100,
       },
     };
   }
@@ -360,6 +470,9 @@
       website: [/^(website|web\s*site|domain|url)$/i, /website|domain|url|web/i],
       email: [/^e-?mail(\s*address)?$/i, /e-?mail/i],
       phone: [/^(phone|telephone|mobile)(\s*number)?$/i, /phone|mobile|tel/i],
+      firstName: [/^(first|given)[\s_]*name$/i, /^first$/i],
+      lastName: [/^(last|family)[\s_]*name$/i, /^(last|surname)$/i],
+      company: [/^(company|account|organi[sz]ation)([\s_]*name)?$/i, /company|account|organi[sz]ation|employer/i],
     };
     var guess = {};
     Object.keys(patterns).forEach(function (type) {
@@ -373,12 +486,18 @@
         }
       }
     });
+    // A company column is only needed beside a person. Without first and last
+    // name columns it would repeat the name column.
+    if (guess.firstName === -1 || guess.lastName === -1) guess.firstName = guess.lastName = guess.company = -1;
+    else if ([guess.company, guess.firstName, guess.lastName].indexOf(guess.name) !== -1) guess.name = -1;
     return guess;
   }
 
   var api = {
     findDuplicates: findDuplicates,
     chooseKeepers: chooseKeepers,
+    crossCheck: crossCheck,
+    isFreeEmailDomain: isFreeEmailDomain,
     guessColumns: guessColumns,
     guessDateColumn: guessDateColumn,
     isPlaceholder: function (value) {
