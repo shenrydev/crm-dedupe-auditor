@@ -34,5 +34,20 @@
       "A-1024,Unknown,n/a,,,,2019-01-13",
       "A-1025,Halcyon Frieght,,,,Memphis,2024-02-09",
     ].join("\n"),
+    // A made-up lead list to check against the records above.
+    incoming: {
+      name: "sample-new-leads.csv",
+      text: [
+        "Company,Website,Work Email,Phone,Source",
+        "Harbor and Pine Logistics Inc,,,,Trade show",
+        "Northgate Dental,www.northgatedental.example,,,Webinar",
+        "Pine Harbor Group,,billing@harborpine.example,,Trade show",
+        "Kestrel Yard Supply,kestrelyard.example,hello@kestrelyard.example,555-010-0171,Webinar",
+        "Mossbank Studio,mossbank.example,,555-010-0172,Referral",
+        "Unknown,,,555.010.0102,List purchase",
+        "Tallow & Reed Coffee,tallowreed.example,team@tallowreed.example,,Webinar",
+        "Fernhollow Labs,,sam@fernhollow.example,,Trade show",
+      ].join("\n"),
+    },
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

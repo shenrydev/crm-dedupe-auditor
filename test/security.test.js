@@ -53,7 +53,7 @@ test("the export neutralizes spreadsheet formulas", () => {
 
 test("the sample data uses only reserved example domains and phone numbers", () => {
   require("../sample.js");
-  const { text } = globalThis.DedupeSample;
+  const text = globalThis.DedupeSample.text + "\n" + globalThis.DedupeSample.incoming.text;
   for (const [domain] of text.matchAll(/(?:[a-z0-9-]+\.)+[a-z]{2,}/gi)) {
     assert.match(domain, /\.example$/i, `${domain} is not a reserved example domain`);
   }
