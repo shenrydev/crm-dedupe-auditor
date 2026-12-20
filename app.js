@@ -6,9 +6,18 @@
   var MAX_BYTES = 50 * 1024 * 1024;
   var MAX_ROWS = 200000;
   var PAGE = 50;
-  var TYPES = ["name", "website", "email", "phone"];
+  var TYPES = ["name", "website", "email", "phone", "firstName", "lastName", "company"];
+  var TYPE_LABELS = {
+    name: "name",
+    website: "website",
+    email: "email",
+    phone: "phone",
+    firstName: "first name",
+    lastName: "last name",
+    company: "company",
+  };
 
-  var state = { fileName: "", headers: [], rows: [], truncated: false, result: null, shown: PAGE };
+  var state = { fileName: "", headers: [], rows: [], truncated: false, result: null, shown: PAGE, cross: null, crossShown: PAGE };
   var count = new Intl.NumberFormat("en-US");
 
   function byId(id) {
@@ -71,6 +80,8 @@
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
     byId("mapping").hidden = false;
+    byId("cross").hidden = false;
+    byId("cross-sample").hidden = !(window.DedupeSample && text === window.DedupeSample.text);
     run(true);
   }
 
@@ -114,22 +125,185 @@
     }
     showError("mapping-error", "");
 
-    var records = state.rows.map(function (row) {
+    var records = toRecords(state.rows, map);
+    state.records = records;
+    state.result = window.DedupeMatch.findDuplicates(records, {
+      closeNames: byId("close-names").checked && map.name >= 0,
+      emailDomains: emailDomains(map),
+    });
+    renderFreeMail(map);
+    state.shown = PAGE;
+    chooseKeepers();
+    render();
+    renderHealth(map);
+    byId("results").hidden = false;
+    runCross();
+    if (moveFocus) byId("step-results").focus({ preventScroll: true });
+  }
+
+  function toRecords(rows, map) {
+    var used = TYPES.filter(function (type) {
+      return map[type] >= 0;
+    });
+    return rows.map(function (row) {
       var record = {};
       used.forEach(function (type) {
         record[type] = row[map[type]];
       });
       return record;
     });
-    state.result = window.DedupeMatch.findDuplicates(records, {
-      closeNames: byId("close-names").checked && map.name >= 0,
+  }
+
+  function emailDomains(map) {
+    return byId("email-domains").checked && map.email >= 0;
+  }
+
+  // Says how many records sit on a free mailbox, where the domain means nothing.
+  function renderFreeMail(map) {
+    var free = 0;
+    if (map.email >= 0) {
+      state.rows.forEach(function (row) {
+        var email = window.DedupeMatch.normalizeEmail(row[map.email]);
+        if (email !== "" && window.DedupeMatch.isFreeEmailDomain(email.slice(email.lastIndexOf("@") + 1))) free++;
+      });
+    }
+    var note = byId("free-mail");
+    note.hidden = free === 0;
+    note.textContent =
+      count.format(free) + (free === 1 ? " record uses" : " records use") +
+      " a free mailbox such as Gmail. These are matched on the full address only, never on the domain.";
+  }
+
+  // Step 4: a second list, checked against the first file.
+  function loadCross(text, fileName) {
+    var parsed = window.DedupeCsv.parse(text, { maxRows: MAX_ROWS });
+    state.cross = null;
+    if (!parsed.ok) {
+      showError("cross-error", parsed.message);
+      byId("cross-status").textContent = "";
+      byId("cross-results").hidden = true;
+      return;
+    }
+    var map = window.DedupeMatch.guessColumns(parsed.headers);
+    var found = TYPES.filter(function (type) {
+      return map[type] >= 0;
     });
-    state.shown = PAGE;
-    chooseKeepers();
-    render();
-    renderHealth(map);
-    byId("results").hidden = false;
-    if (moveFocus) byId("step-results").focus({ preventScroll: true });
+    if (found.length === 0) {
+      showError("cross-error", "No name, website, email, or phone column was found in that file. Check its header row.");
+      byId("cross-status").textContent = "";
+      byId("cross-results").hidden = true;
+      return;
+    }
+    showError("cross-error", "");
+    state.cross = { fileName: fileName, headers: parsed.headers, rows: parsed.rows, truncated: parsed.truncated, map: map, found: found };
+    state.crossShown = PAGE;
+    byId("cross-filter").value = "all";
+    byId("cross-status").textContent = fileName + ": " + count.format(parsed.rows.length) + " rows.";
+    runCross();
+  }
+
+  function runCross() {
+    var cross = state.cross;
+    if (!cross || !state.records) return;
+    cross.result = window.DedupeMatch.crossCheck(state.records, toRecords(cross.rows, cross.map), {
+      emailDomains: emailDomains(mapping()),
+    });
+    var stats = cross.result.stats;
+    byId("cross-total").textContent = count.format(stats.incoming);
+    byId("cross-matched").textContent = count.format(stats.matched);
+    byId("cross-fresh").textContent = count.format(stats.fresh);
+    byId("cross-share").textContent = Math.round(stats.shareMatched * 10) / 10 + "%";
+    byId("cross-columns").textContent =
+      "Compared on: " +
+      cross.found
+        .map(function (type) {
+          return TYPE_LABELS[type] + " (" + cross.headers[cross.map[type]] + ")";
+        })
+        .join(", ") +
+      ". A row counts as already in your file when any of these matches a record there." +
+      (cross.truncated ? " Only the first " + count.format(MAX_ROWS) + " rows were read." : "");
+    byId("cross-results").hidden = false;
+    renderCross();
+  }
+
+  function crossWhy(entry) {
+    return entry.reasons
+      .map(function (reason) {
+        return reason.label + ": " + reason.value;
+      })
+      .join("; ");
+  }
+
+  function visibleCross() {
+    var filter = byId("cross-filter").value;
+    var list = [];
+    state.cross.result.rows.forEach(function (entry, index) {
+      if (filter === "all" || (filter === "matched") === entry.matched) list.push(index);
+    });
+    return list;
+  }
+
+  function renderCross() {
+    var cross = state.cross;
+    var columns = [];
+    cross.found.forEach(function (type) {
+      if (columns.indexOf(cross.map[type]) === -1) columns.push(cross.map[type]);
+    });
+    var head = byId("cross-head");
+    head.textContent = "";
+    ["Row", "Status", "Matches row", "Why"].forEach(function (title) {
+      head.appendChild(make("th", "", title));
+    });
+    columns.forEach(function (column) {
+      head.appendChild(make("th", "", cross.headers[column]));
+    });
+    var body = byId("cross-rows");
+    body.textContent = "";
+    var visible = visibleCross();
+    visible.slice(0, state.crossShown).forEach(function (index) {
+      var entry = cross.result.rows[index];
+      var row = make("tr");
+      row.appendChild(make("td", "", String(index + 2)));
+      var status = make("td");
+      status.appendChild(make("span", entry.matched ? "merge" : "keep", entry.matched ? "Already in your file" : "New"));
+      row.appendChild(status);
+      row.appendChild(make("td", "", entry.matched ? String(entry.baseIndex + 2) : ""));
+      row.appendChild(make("td", "", crossWhy(entry)));
+      columns.forEach(function (column) {
+        row.appendChild(make("td", "", cross.rows[index][column]));
+      });
+      body.appendChild(row);
+    });
+    var left = visible.length - state.crossShown;
+    byId("cross-more").hidden = left <= 0;
+    byId("cross-more").textContent = "Show " + Math.min(PAGE, left) + " more rows (" + count.format(left) + " left)";
+  }
+
+  function download(rows, fileName) {
+    var blob = new Blob(["\ufeff" + window.DedupeCsv.serialize(rows)], { type: "text/csv;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var link = make("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  function exportCross() {
+    var cross = state.cross;
+    if (!cross || !cross.result) return;
+    var rows = [["Status", "Matches row in first file", "Why"].concat(cross.headers)];
+    visibleCross().forEach(function (index) {
+      var entry = cross.result.rows[index];
+      rows.push(
+        [entry.matched ? "Already in your file" : "New", entry.matched ? entry.baseIndex + 2 : "", crossWhy(entry)].concat(cross.rows[index]),
+      );
+    });
+    download(rows, "checked-list.csv");
   }
 
   // Marks one record in each group as the one to keep.
@@ -206,8 +380,12 @@
 
   function renderGroups() {
     var map = mapping();
+    // A column picked for two jobs is still shown once.
+    var seenColumns = [];
     var shownTypes = TYPES.filter(function (type) {
-      return map[type] >= 0;
+      if (map[type] < 0 || seenColumns.indexOf(map[type]) !== -1) return false;
+      seenColumns.push(map[type]);
+      return true;
     });
     var groups = visibleGroups();
     var container = byId("groups");
@@ -291,17 +469,7 @@
         );
       });
     });
-    var blob = new Blob(["\ufeff" + window.DedupeCsv.serialize(rows)], { type: "text/csv;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var link = make("a");
-    link.href = url;
-    link.download = "duplicate-groups.csv";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(function () {
-      URL.revokeObjectURL(url);
-    }, 1000);
+    download(rows, "duplicate-groups.csv");
   }
 
   byId("file").addEventListener("change", function (event) {
@@ -339,6 +507,46 @@
     byId("col-" + type).addEventListener("change", function () {
       run(false);
     });
+  });
+  byId("email-domains").addEventListener("change", function () {
+    if (state.rows.length > 0) run(false);
+  });
+  byId("cross-file").addEventListener("change", function (event) {
+    var file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_BYTES) {
+      showError("cross-error", "That file is over 50 MB. Export fewer columns or split it, then try again.");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      loadCross(String(reader.result), file.name);
+    };
+    reader.onerror = function () {
+      showError("cross-error", "That file could not be read.");
+    };
+    reader.readAsText(file);
+  });
+  byId("cross-sample").addEventListener("click", function () {
+    loadCross(window.DedupeSample.incoming.text, window.DedupeSample.incoming.name);
+  });
+  byId("cross-filter").addEventListener("change", function () {
+    state.crossShown = PAGE;
+    renderCross();
+  });
+  byId("cross-more").addEventListener("click", function () {
+    state.crossShown += PAGE;
+    renderCross();
+  });
+  byId("cross-export").addEventListener("click", exportCross);
+  // The data health table is opened for the printout and put back afterwards.
+  byId("print").addEventListener("click", function () {
+    var health = byId("health");
+    var wasOpen = health.open;
+    health.open = true;
+    window.print();
+    health.open = wasOpen;
   });
   byId("close-names").addEventListener("change", function () {
     run(false);

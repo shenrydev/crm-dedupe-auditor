@@ -75,6 +75,24 @@
             <select id="col-phone"></select>
           </div>
         </div>
+        <p class="help sub">
+          For contacts and leads: pick first name, last name, and company to match the same person
+          at the same company. If there is no company column, a work email or website is used.
+        </p>
+        <div class="columns">
+          <div class="field">
+            <label for="col-firstName">First name</label>
+            <select id="col-firstName"></select>
+          </div>
+          <div class="field">
+            <label for="col-lastName">Last name</label>
+            <select id="col-lastName"></select>
+          </div>
+          <div class="field">
+            <label for="col-company">Company</label>
+            <select id="col-company"></select>
+          </div>
+        </div>
         <div class="options">
           <div class="check">
             <input id="close-names" type="checkbox" />
@@ -82,6 +100,14 @@
             <p class="help">
               Catches "Lantern Fish" and "Lanternfish", or one mistyped letter. These are guesses,
               so they are always marked "Needs review".
+            </p>
+          </div>
+          <div class="check">
+            <input id="email-domains" type="checkbox" />
+            <label for="email-domains">Also match on company email domain</label>
+            <p class="help">
+              Links records whose emails share a company domain. Free mailboxes such as Gmail are
+              skipped. Best for account lists. In a list of people it groups colleagues.
             </p>
           </div>
           <div class="field">
@@ -123,6 +149,7 @@
           </div>
         </dl>
         <p id="truncated" class="help" hidden></p>
+        <p id="free-mail" class="help" hidden></p>
         <div id="too-common" class="notice" hidden>
           <p class="help" id="too-common-intro"></p>
           <ul id="too-common-list" class="help"></ul>
@@ -160,11 +187,70 @@
             </select>
           </div>
           <button type="button" id="export" class="button">Download groups as CSV</button>
+          <button type="button" id="print" class="button">Print summary</button>
         </div>
 
         <p id="none" class="help" hidden>No duplicates found on the columns you chose.</p>
         <div id="groups"></div>
         <button type="button" id="more" class="button" hidden>Show more groups</button>
+      </section>
+
+      <section id="cross" class="panel" aria-labelledby="step-cross" hidden>
+        <h2 id="step-cross">4. Check a new list against this file</h2>
+        <p class="help">
+          Before you import a lead list, see which rows are already in the file above. Columns in
+          the new list are found by their headers. It is read in your browser and never uploaded.
+        </p>
+        <div class="field">
+          <label for="cross-file">New list (CSV)</label>
+          <input id="cross-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
+        </div>
+        <div class="actions">
+          <button type="button" id="cross-sample" class="button" hidden>Try it with a sample list</button>
+          <span id="cross-status" class="help" role="status"></span>
+        </div>
+        <p id="cross-error" class="error" role="alert" hidden></p>
+        <div id="cross-results" hidden>
+          <dl class="stats">
+            <div>
+              <dt>Rows in the new list</dt>
+              <dd id="cross-total">0</dd>
+            </div>
+            <div>
+              <dt>Already in your file</dt>
+              <dd id="cross-matched">0</dd>
+            </div>
+            <div>
+              <dt>New</dt>
+              <dd id="cross-fresh">0</dd>
+            </div>
+            <div>
+              <dt>Share already in your file</dt>
+              <dd id="cross-share">0%</dd>
+            </div>
+          </dl>
+          <p id="cross-columns" class="help"></p>
+          <div class="actions">
+            <div class="field inline">
+              <label for="cross-filter">Show</label>
+              <select id="cross-filter">
+                <option value="all">All rows</option>
+                <option value="matched">Already in your file</option>
+                <option value="fresh">New only</option>
+              </select>
+            </div>
+            <button type="button" id="cross-export" class="button">Download the checked list</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr id="cross-head"></tr>
+              </thead>
+              <tbody id="cross-rows"></tbody>
+            </table>
+          </div>
+          <button type="button" id="cross-more" class="button" hidden>Show more rows</button>
+        </div>
       </section>
 
       <footer>
