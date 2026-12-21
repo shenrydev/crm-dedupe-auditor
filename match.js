@@ -1,8 +1,8 @@
 // Finds likely duplicate records. No dependencies. Works in the browser and in Node.
 //
-// Each record is reduced to up to four signals: a cleaned name, a website
-// domain, an email, and a phone number. Records that share a signal are linked,
-// and linked records form a group.
+// Each record is reduced to a few signals: a cleaned name, a website domain,
+// an email, a phone number, a person at a company, and a street address.
+// Records that share a signal are linked, and linked records form a group.
 
 (function (root) {
   "use strict";
@@ -121,13 +121,83 @@
     return isFreeEmailDomain(domain) ? "" : domain;
   }
 
+  // Words in a street address that are written more than one way.
+  // Suite, apartment, unit, room and "#" all mean "the part of the building".
+  var ADDRESS_WORDS = {
+    street: "st", str: "st", avenue: "ave", av: "ave", road: "rd", boulevard: "blvd", drive: "dr", lane: "ln",
+    court: "ct", place: "pl", square: "sq", terrace: "ter", highway: "hwy", parkway: "pkwy", circle: "cir",
+    trail: "trl", north: "n", south: "s", east: "e", west: "w", northeast: "ne", northwest: "nw",
+    southeast: "se", southwest: "sw", suite: "unit", ste: "unit", apartment: "unit", apt: "unit", room: "unit",
+    rm: "unit", number: "unit", no: "unit", floor: "fl", building: "bldg",
+  };
+
+  // "100 Main Street, Suite 200" and "100 main st. #200" both become
+  // "100 main st unit 200". A line with no number in it is not used, because
+  // "Main Street" alone says too little.
+  function normalizeAddress(value) {
+    var address = text(value);
+    if (isPlaceholder(address)) return "";
+    address = address
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/#/g, " unit ")
+      .replace(/\bp\.?\s*o\.?\s*box\b|\bpost\s+office\s+box\b/g, "pobox")
+      .replace(/['\u2019.]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    if (!/\d/.test(address)) return "";
+    var words = [];
+    address.split(" ").forEach(function (word) {
+      var cleaned = Object.prototype.hasOwnProperty.call(ADDRESS_WORDS, word) ? ADDRESS_WORDS[word] : word;
+      // "Suite #200" would otherwise say "unit" twice.
+      if (cleaned === "unit" && words[words.length - 1] === "unit") return;
+      words.push(cleaned);
+    });
+    return words.join(" ");
+  }
+
+  // "33912-1234" becomes "33912". "sw1a 1aa" becomes "SW1A1AA".
+  function normalizePostal(value) {
+    var postal = text(value);
+    if (isPlaceholder(postal)) return "";
+    postal = postal.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (/^\d{9}$/.test(postal)) postal = postal.slice(0, 5);
+    return postal;
+  }
+
+  // A street address means little without the place it is in. It is paired
+  // with the postal code when there is one, otherwise with the city. When the
+  // file has neither column, the address cell is taken to hold the full address.
+  function addressKey(record) {
+    var street = normalizeAddress(record.address);
+    if (street === "") return "";
+    var postal = normalizePostal(record.postal);
+    if (postal !== "") return street + ", " + postal;
+    var city = normalizePersonName(record.city);
+    if (city !== "") return street + ", " + city;
+    return record.postal === undefined && record.city === undefined ? street : "";
+  }
+
   var SIGNALS = [
     { type: "email", label: "Same email", key: function (record) { return normalizeEmail(record.email); } },
     { type: "website", label: "Same website", key: websiteKey },
     { type: "phone", label: "Same phone", key: function (record) { return normalizePhone(record.phone); } },
     { type: "name", label: "Same name", key: function (record) { return normalizeName(record.name); } },
     { type: "person", label: "Same person at the same company", key: personKey },
+    // Many companies share a building, so a shared address alone only ever
+    // means "needs review". It counts as its own kind of signal.
+    { type: "address", label: "Same address", key: addressKey },
   ];
+  // The cleaned values that say which record this is, as one line of text.
+  // Two rows with the same cleaned values get the same text. Used to give a
+  // duplicate group a key that does not depend on where its rows sit.
+  function identityOf(record) {
+    return SIGNALS.map(function (signal) {
+      return signal.key(record);
+    }).join("|");
+  }
+
   // Optional. Off unless asked for, because in a list of people it groups colleagues.
   var EMAIL_DOMAIN_SIGNAL = {
     type: "emailDomain",
@@ -248,7 +318,8 @@
     };
   }
 
-  // records: [{ name, website, email, phone, firstName, lastName, company }],
+  // records: [{ name, website, email, phone, firstName, lastName, company,
+  //             address, city, postal }],
   // any field may be missing.
   // options.emailDomains: also link records whose emails share a company domain.
   // options.maxShared: a value shared by more records than this is treated as
@@ -260,6 +331,7 @@
     var membersByName = new Map();
     var sets = makeSets(records.length);
     var links = [];
+    var addressLinks = [];
     var tooCommon = [];
 
     activeSignals(options).forEach(function (signal) {
@@ -276,8 +348,11 @@
           tooCommon.push({ type: signal.type, label: signal.label, value: value, count: members.length });
           return;
         }
-        for (var i = 1; i < members.length; i++) sets.union(members[0], members[i]);
-        links.push({ type: signal.type, label: signal.label, value: value, members: members });
+        var link = { type: signal.type, label: signal.label, value: value, members: members };
+        links.push(link);
+        // Address links are applied last, after everything else has been grouped.
+        if (signal.type === "address") addressLinks.push(link);
+        else for (var i = 1; i < members.length; i++) sets.union(members[0], members[i]);
       });
       if (signal.type === "name") {
         byValue.forEach(function (members, value) {
@@ -301,6 +376,22 @@
       });
     }
 
+    // Many companies share a building. When a shared address is the only thing
+    // joining records that were otherwise separate, the group is held together
+    // by the address alone, and is marked for review however strong its other
+    // matches are.
+    var joinedByAddress = [];
+    addressLinks.forEach(function (link) {
+      var before = sets.find(link.members[0]);
+      link.joins = link.members.some(function (member) {
+        return sets.find(member) !== before;
+      });
+    });
+    addressLinks.forEach(function (link) {
+      for (var i = 1; i < link.members.length; i++) sets.union(link.members[0], link.members[i]);
+      if (link.joins) joinedByAddress.push(link.members[0]);
+    });
+
     var groupsByRoot = new Map();
     records.forEach(function (record, index) {
       var rootIndex = sets.find(index);
@@ -316,6 +407,10 @@
       });
     });
 
+    joinedByAddress.forEach(function (member) {
+      groupsByRoot.get(sets.find(member)).addressOnly = true;
+    });
+
     var groups = [];
     groupsByRoot.forEach(function (group) {
       if (group.members.length < 2) return;
@@ -329,7 +424,8 @@
       // a shared website does, so neither makes a group strong.
       delete types.closeName;
       delete types.emailDomain;
-      group.confidence = types.email || Object.keys(types).length >= 2 ? "strong" : "review";
+      group.confidence = !group.addressOnly && (types.email || Object.keys(types).length >= 2) ? "strong" : "review";
+      delete group.addressOnly;
       groups.push(group);
     });
     groups.sort(function (a, b) {
@@ -493,12 +589,50 @@
     return guess;
   }
 
+  // Guesses the street address, city and postal code columns, and only when
+  // the headers leave no doubt. A file with both a billing and a shipping
+  // street is left for the person to choose. Returns { address, city, postal },
+  // each a column position or -1.
+  function guessAddressColumns(headers) {
+    var owner = "((billing|mailing|shipping|primary|business|office)[\\s_]*)?";
+    function matching(pattern) {
+      var found = [];
+      headers.forEach(function (header, index) {
+        if (pattern.test(header.trim())) found.push(index);
+      });
+      return found;
+    }
+    var streets = matching(new RegExp("^" + owner + "(street([\\s_]*address)?|address([\\s_]*(line[\\s_]*)?1)?)$", "i"));
+    var guess = {};
+    guess.address = streets.length === 1 ? streets[0] : -1;
+    guess.city = guess.postal = -1;
+    if (guess.address !== -1) {
+      var prefix = (headers[guess.address].trim().match(new RegExp("^" + owner, "i")) || [""])[0].toLowerCase();
+      [
+        ["city", "(city|town)"],
+        ["postal", "(zip|zip[\\s_]*code|postal[\\s_]*code|post[\\s_]*code|postcode|postal|zip\\/postal[\\s_]*code)"],
+      ].forEach(function (entry) {
+        var found = matching(new RegExp("^" + owner + entry[1] + "$", "i"));
+        // Several city columns: take the one that goes with the address column.
+        if (found.length > 1) {
+          found = found.filter(function (index) {
+            return headers[index].trim().toLowerCase().indexOf(prefix) === 0 && prefix !== "";
+          });
+        }
+        if (found.length === 1) guess[entry[0]] = found[0];
+      });
+    }
+    return guess;
+  }
+
   var api = {
     findDuplicates: findDuplicates,
     chooseKeepers: chooseKeepers,
     crossCheck: crossCheck,
     isFreeEmailDomain: isFreeEmailDomain,
     guessColumns: guessColumns,
+    guessAddressColumns: guessAddressColumns,
+    identityOf: identityOf,
     guessDateColumn: guessDateColumn,
     isPlaceholder: function (value) {
       return isPlaceholder(text(value));
@@ -508,6 +642,8 @@
     normalizeDomain: normalizeDomain,
     normalizeEmail: normalizeEmail,
     normalizePhone: normalizePhone,
+    normalizeAddress: normalizeAddress,
+    normalizePostal: normalizePostal,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeMatch = api;
