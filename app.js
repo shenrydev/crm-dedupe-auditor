@@ -267,36 +267,48 @@
     return map;
   }
 
-  // Comparing a big file holds the page for a few seconds. Say so first, and let the
-  // message reach the screen before the work starts.
+  // A big file is compared in a background worker, so the page stays usable.
+  // A small one is compared at once. If the worker cannot start or fails, the
+  // page falls back to comparing the file itself.
   var BUSY_FROM = 20000;
   var pending = 0;
-  function run(moveFocus) {
-    var ticket = ++pending;
-    if (state.rows.length < BUSY_FROM) {
-      byId("busy").textContent = "";
-      compare(moveFocus);
-      return;
+  var worker = null;
+  var workerBusy = false;
+  var workerUrl = null;
+
+  // The page's policy lets a script be loaded as a worker only through this one
+  // rule, and the rule can only ever name worker.js.
+  function workerAddress() {
+    if (workerUrl !== null) return workerUrl;
+    workerUrl = "worker.js";
+    if (window.trustedTypes && window.trustedTypes.createPolicy) {
+      workerUrl = window.trustedTypes
+        .createPolicy("dedupe-worker", {
+          createScriptURL: function () {
+            return "worker.js";
+          },
+        })
+        .createScriptURL("worker.js");
     }
-    byId("busy").textContent =
-      "Comparing " + count.format(state.rows.length) + " records. The page will not respond for a few seconds.";
-    requestAnimationFrame(function () {
-      setTimeout(function () {
-        // A newer change replaced this one while it waited.
-        if (ticket !== pending) return;
-        compare(moveFocus);
-        byId("busy").textContent = "";
-      }, 0);
-    });
+    return workerUrl;
   }
 
-  // Step 2 to 3: compare the records on the chosen columns.
-  function compare(moveFocus) {
+  function stopWorker() {
+    if (worker) worker.terminate();
+    worker = null;
+    workerBusy = false;
+  }
+
+  function run(moveFocus) {
+    var ticket = ++pending;
+    // Work for an earlier choice is dropped, not left to finish.
+    if (workerBusy) stopWorker();
     var map = mapping();
     var used = TYPES.filter(function (type) {
       return map[type] >= 0;
     });
     if (used.length === 0) {
+      byId("busy").textContent = "";
       showError("mapping-error", "Choose at least one column to match on.");
       byId("results").hidden = true;
       state.result = null;
@@ -306,12 +318,87 @@
 
     var records = toRecords(state.rows, map);
     state.records = records;
-    state.result = window.DedupeMatch.findDuplicates(records, {
+    var options = {
       closeNames: byId("close-names").checked && map.name >= 0,
       emailDomains: emailDomains(map),
+    };
+    if (state.rows.length < BUSY_FROM || typeof Worker === "undefined") {
+      compareHere(ticket, records, options, map, moveFocus);
+      return;
+    }
+
+    state.result = null;
+    byId("results").hidden = true;
+    byId("busy").textContent =
+      "Comparing " + count.format(state.rows.length) + " records in the background. You can keep using the page.";
+    try {
+      if (!worker) worker = new Worker(workerAddress());
+    } catch (error) {
+      stopWorker();
+      compareHere(ticket, records, options, map, moveFocus);
+      return;
+    }
+    var idColumn = Number(byId("col-id").value);
+    workerBusy = true;
+    worker.onmessage = function (event) {
+      if (event.data.ticket !== pending) return;
+      workerBusy = false;
+      if (event.data.failed) {
+        stopWorker();
+        compareHere(ticket, records, options, map, moveFocus);
+        return;
+      }
+      event.data.result.groups.forEach(function (group, index) {
+        group.key = event.data.keys[index];
+      });
+      finish(event.data.result, map, moveFocus);
+    };
+    worker.onerror = function (event) {
+      event.preventDefault();
+      if (ticket !== pending) return;
+      stopWorker();
+      compareHere(ticket, records, options, map, moveFocus);
+    };
+    worker.postMessage({
+      ticket: ticket,
+      records: records,
+      options: options,
+      ids:
+        idColumn >= 0
+          ? state.rows.map(function (row) {
+              return row[idColumn];
+            })
+          : null,
     });
+  }
+
+  // Compares in the page itself. For a big file it says so first and lets the
+  // message reach the screen, because the page cannot respond while it works.
+  function compareHere(ticket, records, options, map, moveFocus) {
+    function work() {
+      if (ticket !== pending) return;
+      state.result = window.DedupeMatch.findDuplicates(records, options);
+      assignKeys();
+      finish(state.result, map, moveFocus);
+    }
+    if (state.rows.length < BUSY_FROM) {
+      work();
+      return;
+    }
+    state.result = null;
+    byId("results").hidden = true;
+    byId("busy").textContent =
+      "Comparing " + count.format(state.rows.length) + " records. The page will not respond for a few seconds.";
+    requestAnimationFrame(function () {
+      setTimeout(work, 0);
+    });
+  }
+
+  // Step 2 to 3: show what the comparison found.
+  function finish(result, map, moveFocus) {
+    state.result = result;
+    byId("busy").textContent = "";
     refreshExpected(map);
-    assignKeys();
     // A group keeps its number when the list is filtered.
     state.result.groups.forEach(function (group, index) {
       group.number = index + 1;
