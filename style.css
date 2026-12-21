@@ -567,6 +567,10 @@ td:first-child {
   color: var(--muted);
 }
 
+.preview th:first-child {
+  min-width: 7rem;
+}
+
 .filled,
 .conflict {
   font-size: 0.8rem;
@@ -696,8 +700,20 @@ input[type="file"]:focus-visible {
     display: none;
   }
 
-  .group,
+  /* Closed sections and on-screen instructions are left off the page. */
+  .preview:not([open]),
+  #breakdown:not([open]),
+  #breakdown .field,
+  #breakdown > .help,
+  #review-help .help:not(#decision-counts) {
+    display: none;
+  }
+
   tr {
+    break-inside: avoid;
+  }
+
+  .group:not(:has(.preview[open])) {
     break-inside: avoid;
   }
 
