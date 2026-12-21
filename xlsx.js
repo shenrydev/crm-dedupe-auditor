@@ -65,7 +65,7 @@
   }
 
   // Old .xls files and password protected workbooks share this other container format.
-  function looksLikeOldExcel(bytes) {
+  function looksLikeOldWorkbook(bytes) {
     var start = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
     return (
       bytes.length >= 8 &&
@@ -493,7 +493,7 @@
     }
   }
 
-  var api = { read: read, looksLikeXlsx: looksLikeXlsx, looksLikeOldExcel: looksLikeOldExcel, decode: decode, LIMITS: LIMITS };
+  var api = { read: read, looksLikeXlsx: looksLikeXlsx, looksLikeOldWorkbook: looksLikeOldWorkbook, decode: decode, LIMITS: LIMITS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeXlsx = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

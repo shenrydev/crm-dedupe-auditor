@@ -465,8 +465,8 @@ test("broken, cut short and look-alike files are refused with a clear message", 
   assert.equal(xlsx.looksLikeXlsx(good), true);
   assert.equal(xlsx.looksLikeXlsx(Buffer.from("Name,Email")), false);
   const old = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(600)]);
-  assert.equal(xlsx.looksLikeOldExcel(old), true);
-  assert.equal(xlsx.looksLikeOldExcel(good), false);
+  assert.equal(xlsx.looksLikeOldWorkbook(old), true);
+  assert.equal(xlsx.looksLikeOldWorkbook(good), false);
   assert.equal((await xlsx.read(old)).ok, false);
 });
 

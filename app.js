@@ -233,7 +233,7 @@
         readSheet(0);
       } else if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
         fileFailed("This browser cannot unpack .xlsx files. Use a current browser, or save the sheet as CSV.");
-      } else if (xlsx && xlsx.looksLikeOldExcel(bytes)) {
+      } else if (xlsx && xlsx.looksLikeOldWorkbook(bytes)) {
         fileFailed("That looks like an old .xls file or a password protected workbook. Save it as .xlsx or CSV and try again.");
       } else loadText(decodeText(bytes), file.name, false);
     };
