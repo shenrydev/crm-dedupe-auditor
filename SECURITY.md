@@ -9,6 +9,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 - The page has no third-party scripts, fonts, or images.
 - A content security policy in `index.html` sets `default-src 'none'`. The browser itself refuses any network request the page tries to make, including to this project's author.
 - Nothing is saved, on a server or in your browser. Reload the page and the file is gone from it.
+- Review decisions are held in the page's memory only. Reload the page and they are gone too. To keep them, download them as a CSV.
 - The download is built in your browser and saved straight to your device.
 - The tool is read only. It has no connection to your CRM and cannot change it.
 

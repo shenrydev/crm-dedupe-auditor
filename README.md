@@ -21,7 +21,11 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Handles free mailboxes:** tick one box to also match on company email domain. Gmail, Yahoo, Outlook and similar are never treated as a company.
 - **Checks a new list before you import it:** load a second CSV and see which rows are already in the first file, and why.
 - **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
-- **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, and suggested action.
+- **Previews each merge:** open "Merge preview" in a group to see the one record a merge would produce, field by field. Empty cells are filled from the other rows, and fields where the records disagree are marked as conflicts.
+- **Records your decisions:** mark each group "Merge" or "Not a duplicate". See the counts, filter the list by decision, and download the decisions.
+- **Shows where duplicates come from:** pick an owner or source column and see how many records each value has, how many sit in a duplicate group, and the share.
+- **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, suggested action, and your decision.
+- **Exports the merged records:** download one row for each group with the merged values and a list of the fields in conflict.
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
@@ -51,7 +55,7 @@ Then open `http://localhost:8000`.
 
 ## Getting a CSV out of your CRM
 
-Build a report or list view of the records you want to check, include the name, website, email, and phone columns plus the record ID, and export it as CSV. Keeping the record ID means you can find each duplicate again when you merge.
+Build a report or list view of the records you want to check, include the name, website, email, and phone columns plus the record ID, and export it as CSV. Keeping the record ID means you can find each duplicate again when you merge. Add the record owner or lead source column if you want to see where duplicates come from.
 
 ## How matching works
 
@@ -112,6 +116,37 @@ Each group gets one record marked "Keep". Pick the rule under the column picker:
 
 This is a suggestion for whoever does the merge. For "Needs review" groups the export says "Review first".
 
+**Merge preview**
+
+Open "Merge preview" in any group. It shows the record a merge would produce, one field per line.
+
+- It starts from the record marked "Keep".
+- A cell that is empty or a placeholder such as `N/A` is filled from the first other row in the group that has a real value. The field is marked "Filled from row N".
+- Where another row holds a different real value, the field is marked "Conflict" and the other values are listed with their rows. The kept record's value wins.
+- Values in the columns you matched on are compared after cleaning, so `(555) 010-0101` and `555.010.0101` are not a conflict. Other columns ignore capitals and extra spaces only.
+- Columns that are different on every record, such as a record ID or a created date, will show as conflicts. That is expected.
+
+"Download merged records" saves `merged-records.csv`: one row for each group shown, with the merged values, the kept row, the rows merged into it, the fields filled from other rows, and the fields in conflict. Groups marked "Not a duplicate" are left out.
+
+**Decisions**
+
+Each group has three choices: "Undecided", "Merge", and "Not a duplicate". They are radio buttons, so they work from the keyboard.
+
+- The page shows a count of each, and the "Decision" filter narrows the list to one of them.
+- A group marked "Not a duplicate" shows "Leave as is" for every record. It is left out of the merged records download and out of the owner or source table.
+- "Download groups as CSV" includes a "Decision" column.
+- "Download decisions" saves `decisions.csv`: one row for every group with its decision, the reason it matched, the row to keep, and the rows in the group.
+- Decisions are held in the page's memory only. Nothing is saved or sent. Reload the page or load another file and they are gone, so download them before you leave.
+- If you change a matching setting, a group made of the same rows keeps its decision. A group whose rows change loses it.
+
+**Duplicates by owner or source**
+
+Open "Duplicates by owner or source" in the results and pick a column under "Group duplicates by". A record owner or lead source column works well. The table lists each value in that column, how many records it has, how many of them are in a duplicate group, and the share. Values with the most duplicates come first.
+
+- Capitals and outer spaces are ignored, so `Web Form` and `web form` are one value.
+- Blank cells and placeholders are counted together as "(blank)".
+- Only the 50 values with the most duplicates are listed. The page says how many values were left out and how many records they hold.
+
 **Data health**
 
 Open "Data health" in the results to see, for every column, how many cells are filled, empty, or placeholders. For the columns you matched on, it also counts emails, websites, and phone numbers that cannot be used.
@@ -125,11 +160,14 @@ Open "Data health" in the results to see, for every column, how many cells are f
 
 - Loose fuzzy matching. The optional name check allows one typed character of difference and no more. `Harbor Logistics` and `Harbour Logistix` will not match on name.
 - Nicknames. `Bob` and `Robert` are different first names to this tool.
-- Merging. It finds duplicates and hands you a list.
+- Merging. It finds duplicates, previews the merge, and hands you a list. It never changes your CRM.
+- Saving your review. Decisions live in the open page only. Download them to keep them.
+- Picking a winner in a conflict. The kept record's value always wins in the preview and in the merged records file. Check conflicts by hand.
+- Listing more than five other values for one field in a merge preview. Past five it says how many more there are.
 
 ## Security
 
-Your file never leaves your browser, and the browser enforces that. The export is protected against spreadsheet formula injection. Details and how to verify it are in [SECURITY.md](SECURITY.md).
+Your file never leaves your browser, and the browser enforces that. Review decisions are never stored. Every export is protected against spreadsheet formula injection. Details and how to verify it are in [SECURITY.md](SECURITY.md).
 
 ## Run the tests
 
@@ -147,11 +185,13 @@ node --test
 | `csv.js` | Reads and writes CSV, with no dependencies |
 | `match.js` | Cleans values, groups duplicates, and picks the record to keep |
 | `health.js` | Measures how complete and clean each column is |
+| `merge.js` | Works out the single record a merge would produce |
+| `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the reader, the matching, the second-list check, the data health check, and the security promises |
+| `test/` | Tests for the reader, the matching, the second-list check, the data health check, the merge preview, the owner or source counts, and the security promises |
 
 ## Want a database that stays clean?
 
