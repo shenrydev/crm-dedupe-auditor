@@ -19,7 +19,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
 - **Matches people, not just companies:** pick first name, last name, and company to find the same person at the same company in a contact or lead list.
 - **Matches street addresses:** "100 Main Street, Suite 200" and "100 main st. #200" are the same address when the postal code or city agrees. A shared address on its own is always "Needs review".
-- **Handles free mailboxes:** tick one box to also match on company email domain. Gmail, Yahoo, Outlook and similar are never treated as a company.
+- **Handles free mailboxes:** tick one box to also match on company email domain. Free mailboxes from public email providers are never treated as a company.
 - **Checks a new list before you import it:** load a second CSV and see which rows are already in the first file, and why.
 - **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
 - **Previews each merge:** open "Merge preview" in a group to see the one record a merge would produce, field by field. Empty cells are filled from the other rows, and fields where the records disagree are marked as conflicts.
@@ -112,7 +112,7 @@ For contacts and leads, pick the first name, last name, and company columns. Two
 
 **Company email domain (optional)**
 
-Tick "Also match on company email domain" to link records whose emails share a domain, such as `ap@brightwell.example` and `sales@brightwell.example`. Free mailboxes are skipped: `gmail.com`, `yahoo.com`, `outlook.com`, `hotmail.com`, `icloud.com`, `proton.me`, and others, including country versions such as `yahoo.co.uk`. A shared domain never makes a strong match. Use it for account lists. In a list of people it groups colleagues. It is off by default.
+Tick "Also match on company email domain" to link records whose emails share a domain, such as `ap@brightwell.example` and `sales@brightwell.example`. Free mailboxes from public email providers are skipped, including their country versions. The list is in `match.js`. A shared domain never makes a strong match. Use it for account lists. In a list of people it groups colleagues. It is off by default.
 
 The results also say how many records sit on a free mailbox.
 
