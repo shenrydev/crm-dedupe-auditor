@@ -4,7 +4,8 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 ## What this tool does with your file
 
-- The file is read by your browser, on your device. It is never uploaded. The same is true of a second list you check against it.
+- The file is read by your browser, on your device. It is never uploaded. The same is true of a second list you check against it, and of a decisions file you load back.
+- An .xlsx workbook is unpacked in the page, in memory, by `xlsx.js`. No part of it is written anywhere or sent anywhere.
 - There is no server, no database, no login, no cookies, and no analytics.
 - The page has no third-party scripts, fonts, or images.
 - A content security policy in `index.html` sets `default-src 'none'`. The browser itself refuses any network request the page tries to make, including to this project's author.
@@ -17,7 +18,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
 2. Load a file. No requests appear.
-3. Read the source. It is nine small files: `index.html`, `guard.js`, `csv.js`, `match.js`, `health.js`, `merge.js`, `breakdown.js`, `sample.js`, `app.js`.
+3. Read the source. It is eleven small files: `index.html`, `guard.js`, `csv.js`, `xlsx.js`, `match.js`, `keys.js`, `health.js`, `merge.js`, `breakdown.js`, `sample.js`, `app.js`.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. It works the same.
 
@@ -30,11 +31,13 @@ You can also download the repo, turn off your internet connection, and open `ind
 | A CSV cell that contains a spreadsheet formula | In every download, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text. A plain signed number such as `-40` and a phone number such as `+1 555 010 0199` are left as typed, because they hold nothing a spreadsheet could run. The `'` means a spreadsheet shows the cell as text and does not run it. |
 | Running text as code | The policy blocks `eval` and similar. Inline scripts and inline styles are blocked too. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
-| A huge or broken file freezing the page | Files over 50 MB are refused. Only the first 200,000 records are read. Files that are not text are refused. |
+| A huge or broken file freezing the page | Files over 50 MB are refused. Only the first 200,000 records are read. Files that are neither text nor an .xlsx workbook are refused. |
+| An .xlsx workbook built to attack the reader | An .xlsx file is a zip of XML files, and both layers can be abused. The reader in `xlsx.js` takes bytes and returns rows, and can do nothing else. A small file that unpacks to a huge one: the unpacked bytes are counted as they come out, each part is stopped the moment it passes the size it claimed, and the whole workbook is refused past 400 MB. Entity expansion and outside entities: any part holding a `DOCTYPE` or `ENTITY` declaration is refused, and only the five standard XML entities are decoded. Names inside the zip: they are compared as text and never used as a path or an address, so `../` leads nowhere. Zip64, split, and encrypted archives, a name that appears twice, more than 2,000 entries, and more than 50 million cells are all refused. Formulas are not calculated and macros are never touched. Sheet names and cells are shown as plain text like any CSV cell. |
+| A decisions file built to attack the page | Only two columns are read: the group key and the decision. A key is looked up, never run or shown as HTML. A decision must be one of a short list of words, or it is ignored and counted. The file can set "Merge" or "Not a duplicate" on a group whose key it holds, and can do nothing else. It goes through the same 50 MB and 200,000 row limits. |
 | A compromised dependency | There are none. |
 | Tracking or data left behind | No cookies, no local storage, no analytics, and nothing written to the address bar. |
 
-Tests in `test/security.test.js` check these on every change, so a later edit cannot quietly remove one.
+Tests in `test/security.test.js` check these on every change, so a later edit cannot quietly remove one. `test/xlsx.test.js` and `test/keys.test.js` feed the readers hostile and broken files.
 
 ## Limits you should know
 
@@ -42,6 +45,8 @@ Tests in `test/security.test.js` check these on every change, so a later edit ca
 - The frame protection relies on script, because GitHub Pages cannot send the response header that does this job natively. It fails closed: if scripts are disabled, the page stays hidden.
 - Browser extensions you have installed can read any page you visit. No web page can prevent that.
 - The downloaded file contains your records. Treat it like the original export.
+- The .xlsx reader is written for this tool and is small on purpose. It has not had an outside security review. If a workbook comes from someone you do not trust, the limits above are what stands between it and the page. The worst a hostile workbook can do is make the tab slow or use a lot of memory until it is refused. The content security policy still blocks every outbound request, whatever the file holds.
+- Unpacking uses the browser's built-in `DecompressionStream`. A browser without it cannot read .xlsx files and says so. CSV still works.
 - The leading `'` added to formula-like cells is visible in some spreadsheet apps. Remove it before importing the file anywhere that would keep it.
 
 ## Supply chain
