@@ -267,8 +267,31 @@
     return map;
   }
 
-  // Step 2 to 3: compare the records on the chosen columns.
+  // Comparing a big file holds the page for a few seconds. Say so first, and let the
+  // message reach the screen before the work starts.
+  var BUSY_FROM = 20000;
+  var pending = 0;
   function run(moveFocus) {
+    var ticket = ++pending;
+    if (state.rows.length < BUSY_FROM) {
+      byId("busy").textContent = "";
+      compare(moveFocus);
+      return;
+    }
+    byId("busy").textContent =
+      "Comparing " + count.format(state.rows.length) + " records. The page will not respond for a few seconds.";
+    requestAnimationFrame(function () {
+      setTimeout(function () {
+        // A newer change replaced this one while it waited.
+        if (ticket !== pending) return;
+        compare(moveFocus);
+        byId("busy").textContent = "";
+      }, 0);
+    });
+  }
+
+  // Step 2 to 3: compare the records on the chosen columns.
+  function compare(moveFocus) {
     var map = mapping();
     var used = TYPES.filter(function (type) {
       return map[type] >= 0;
@@ -405,7 +428,7 @@
     note.hidden = free === 0;
     note.textContent =
       count.format(free) + (free === 1 ? " record uses" : " records use") +
-      " a free mailbox such as Gmail. These are matched on the full address only, never on the domain.";
+      " a free mailbox from a public email provider. These are matched on the full address only, never on the domain.";
   }
 
   // Step 4: a second list, checked against the first file.
