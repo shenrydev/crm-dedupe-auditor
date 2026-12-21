@@ -304,7 +304,8 @@ details + details {
 }
 
 #breakdown .field,
-#sheet-field {
+#sheet-field,
+#decisions-field {
   max-width: 22rem;
   margin-top: 0.9rem;
 }
@@ -750,7 +751,9 @@ input[type="file"]:focus-visible {
   #breakdown:not([open]),
   #breakdown .field,
   #breakdown > .help,
-  #review-help .help:not(#decision-counts) {
+  #review-help .help:not(#decision-counts),
+  #review-help .error,
+  #decisions-field {
     display: none;
   }
 

@@ -189,6 +189,19 @@
       by.appendChild(option);
     });
     by.value = "-1";
+    var ids = byId("col-id");
+    ids.textContent = "";
+    var noId = make("option", "", "Not used");
+    noId.value = "-1";
+    ids.appendChild(noId);
+    parsed.headers.forEach(function (header, index) {
+      var option = make("option", "", header);
+      option.value = String(index);
+      ids.appendChild(option);
+    });
+    ids.value = "-1";
+    byId("decisions-status").textContent = "";
+    showError("decisions-error", "");
     buildExpected();
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
@@ -275,6 +288,7 @@
       emailDomains: emailDomains(map),
     });
     refreshExpected(map);
+    assignKeys();
     // A group keeps its number when the list is filtered.
     state.result.groups.forEach(function (group, index) {
       group.number = index + 1;
@@ -289,6 +303,16 @@
     byId("results").hidden = false;
     runCross();
     if (moveFocus) byId("step-results").focus({ preventScroll: true });
+  }
+
+  // Gives every group its key: a short label made from who its records are,
+  // not where they sit in the file. With a record ID column the key is made
+  // from the IDs. Without one it is made from the cleaned matching values.
+  function assignKeys() {
+    var made = window.DedupeKeys.groupKeys(state.result.groups, state.records, state.rows, Number(byId("col-id").value));
+    state.result.groups.forEach(function (group, index) {
+      group.key = made[index];
+    });
   }
 
   function toRecords(rows, map) {
@@ -345,7 +369,8 @@
       state.detected = window.DedupeMerge.expectedToDiffer(state.rows, state.headers.length, { skip: skip });
       state.detectedFor = "at " + skip.join(",");
     }
-    var always = [];
+    // The record ID and the date used to pick the record to keep always differ.
+    var always = [Number(byId("col-id").value)];
     if (byId("keep-rule").value !== "complete") always.push(Number(byId("keep-date").value));
     state.expected = window.DedupeMerge.leftOut(state.detected, always, state.expectedChoices);
     state.expectedBoxes.forEach(function (input, column) {
@@ -539,13 +564,48 @@
     })[0].label;
   }
 
-  function setDecision(group, value) {
+  function storeDecision(group, value) {
     group.decision = value;
     var key = group.members.join(",");
     if (value === "") state.decisions.delete(key);
     else state.decisions.set(key, value);
+  }
+
+  function setDecision(group, value) {
+    storeDecision(group, value);
     renderDecisionCounts();
     renderBreakdown();
+  }
+
+  // Puts back the decisions in a file saved earlier: this page's decisions
+  // file or groups file, or a groups file with "not a duplicate" typed in its
+  // Decision column. Only the group key and the decision are read. A decision
+  // goes back on the group that has the same key today.
+  function loadDecisions(text, fileName) {
+    var status = byId("decisions-status");
+    status.textContent = "";
+    if (!state.result) return;
+    var parsed = window.DedupeCsv.parse(text, { maxRows: MAX_ROWS });
+    var read = parsed.ok ? window.DedupeKeys.readDecisions(parsed.headers, parsed.rows) : parsed;
+    if (!read.ok) {
+      showError("decisions-error", read.message);
+      return;
+    }
+    showError("decisions-error", "");
+    var found = window.DedupeKeys.matchDecisions(state.result.groups, read.decisions);
+    found.restored.forEach(function (entry) {
+      storeDecision(entry.group, entry.decision);
+    });
+    renderDecisionCounts();
+    renderBreakdown();
+    renderGroups();
+    status.textContent =
+      "Restored " + plural(found.restored.length, "decision", "decisions") + " from " + fileName + ". " +
+      plural(found.unmatched, "key", "keys") + " in the file matched no group here." +
+      (read.notUnderstood > 0
+        ? " " + plural(read.notUnderstood, "other decision was", "other decisions were") + " not understood and ignored."
+        : "") +
+      (parsed.truncated ? " Only the first " + count.format(MAX_ROWS) + " rows were read." : "");
   }
 
   function renderDecisionCounts() {
@@ -839,7 +899,7 @@
   // The download is built in the browser and saved straight to the device.
   function exportGroups() {
     if (!state.result) return;
-    var rows = [["Group", "Match", "Why", "Suggested action", "Row in file", "Decision"].concat(state.headers)];
+    var rows = [["Group", "Match", "Why", "Suggested action", "Row in file", "Group key", "Decision"].concat(state.headers)];
     visibleGroups().forEach(function (group) {
       var reasons = why(group);
       // A group someone has decided on no longer needs the "Review first" warning.
@@ -852,6 +912,7 @@
             reasons,
             (reviewFirst ? "Review first: " : "") + action(group, member),
             member + 2,
+            group.key,
             decisionLabel(group),
           ].concat(
             state.rows[member],
@@ -866,10 +927,11 @@
   // listed, whatever the filters show.
   function exportDecisions() {
     if (!state.result) return;
-    var rows = [["Group", "Decision", "Match", "Why", "Row to keep", "Rows in group"]];
+    var rows = [["Group", "Group key", "Decision", "Match", "Why", "Row to keep", "Rows in group"]];
     state.result.groups.forEach(function (group) {
       rows.push([
         group.number,
+        group.key,
         decisionLabel(group),
         group.confidence === "strong" ? "Strong match" : "Needs review",
         why(group),
@@ -961,6 +1023,31 @@
     byId("col-" + type).addEventListener("change", function () {
       run(false);
     });
+  });
+  // The record ID is not matched on. It changes the group keys and nothing else.
+  byId("col-id").addEventListener("change", function () {
+    if (!state.result) return;
+    assignKeys();
+    refreshExpected(mapping());
+    renderGroups();
+  });
+  byId("decisions-file").addEventListener("change", function (event) {
+    var file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    byId("decisions-status").textContent = "";
+    if (file.size > MAX_BYTES) {
+      showError("decisions-error", "That file is over 50 MB. A decisions file is far smaller. Check that you picked the right one.");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      loadDecisions(String(reader.result), file.name);
+    };
+    reader.onerror = function () {
+      showError("decisions-error", "That file could not be read.");
+    };
+    reader.readAsText(file);
   });
   byId("email-domains").addEventListener("change", function () {
     if (state.rows.length > 0) run(false);

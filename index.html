@@ -155,6 +155,14 @@
             <label for="keep-date">Date column</label>
             <select id="keep-date"></select>
           </div>
+          <div class="field">
+            <label for="col-id">Record ID column (optional)</label>
+            <select id="col-id"></select>
+            <p class="help">
+              Not matched on. It is used to make each group's key, so a decision you saved still
+              fits after a record has been edited.
+            </p>
+          </div>
         </div>
         <div class="expected">
           <h3 id="expected-title">Left out of conflicts</h3>
@@ -292,6 +300,17 @@
             this page's memory only. Nothing is saved or sent. They are gone when you reload the
             page or load another file, so press "Download decisions" to keep your work.
           </p>
+          <div class="field" id="decisions-field">
+            <label for="decisions-file">Load decisions (CSV)</label>
+            <input id="decisions-file" type="file" accept=".csv,text/csv" />
+          </div>
+          <p class="help">
+            Load a decisions file or a groups file you saved earlier to put your decisions back.
+            Each group has a key made from its records. A saved decision goes back on the group
+            with the same key. The file is read in your browser and never uploaded.
+          </p>
+          <p id="decisions-status" class="help" role="status"></p>
+          <p id="decisions-error" class="error" role="alert" hidden></p>
           <p id="decision-counts" class="help" role="status"></p>
         </div>
 
@@ -374,6 +393,7 @@
     <script src="csv.js"></script>
     <script src="xlsx.js"></script>
     <script src="match.js"></script>
+    <script src="keys.js"></script>
     <script src="health.js"></script>
     <script src="merge.js"></script>
     <script src="breakdown.js"></script>
