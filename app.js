@@ -16,7 +16,7 @@
     { value: "merge", label: "Merge" },
     { value: "not", label: "Not a duplicate" },
   ];
-  var TYPES = ["name", "website", "email", "phone", "firstName", "lastName", "company"];
+  var TYPES = ["name", "website", "email", "phone", "firstName", "lastName", "company", "address", "city", "postal"];
   var TYPE_LABELS = {
     name: "name",
     website: "website",
@@ -25,6 +25,9 @@
     firstName: "first name",
     lastName: "last name",
     company: "company",
+    address: "street address",
+    city: "city",
+    postal: "postal code",
   };
 
   // Decisions are held here, in the page's memory, and nowhere else. They are
@@ -79,7 +82,7 @@
     byId("file-status").textContent =
       fileName + ": " + count.format(parsed.rows.length) + " records, " + parsed.headers.length + " columns.";
 
-    var guess = window.DedupeMatch.guessColumns(parsed.headers);
+    var guess = guessColumns(parsed.headers);
     TYPES.forEach(function (type) {
       var select = byId("col-" + type);
       select.textContent = "";
@@ -139,11 +142,24 @@
     reader.readAsText(file);
   }
 
+  // Which column holds what, guessed from the header row.
+  function guessColumns(headers) {
+    var guess = window.DedupeMatch.guessColumns(headers);
+    var address = window.DedupeMatch.guessAddressColumns(headers);
+    Object.keys(address).forEach(function (type) {
+      guess[type] = address[type];
+    });
+    return guess;
+  }
+
   function mapping() {
     var map = {};
     TYPES.forEach(function (type) {
       map[type] = Number(byId("col-" + type).value);
     });
+    // City and postal code only mean something next to a street address.
+    byId("address-note").hidden = map.address >= 0 || (map.city < 0 && map.postal < 0);
+    if (map.address < 0) map.city = map.postal = -1;
     return map;
   }
 
@@ -226,12 +242,12 @@
       byId("cross-results").hidden = true;
       return;
     }
-    var map = window.DedupeMatch.guessColumns(parsed.headers);
+    var map = guessColumns(parsed.headers);
     var found = TYPES.filter(function (type) {
       return map[type] >= 0;
     });
     if (found.length === 0) {
-      showError("cross-error", "No name, website, email, or phone column was found in that file. Check its header row.");
+      showError("cross-error", "No name, website, email, phone, or street address column was found in that file. Check its header row.");
       byId("cross-status").textContent = "";
       byId("cross-results").hidden = true;
       return;

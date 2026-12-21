@@ -93,6 +93,29 @@
             <select id="col-company"></select>
           </div>
         </div>
+        <p class="help sub">
+          For a street address: records match when the street and the postal code agree, or the
+          street and the city when there is no postal code. A shared address on its own is always
+          "Needs review", because many companies share a building.
+        </p>
+        <div class="columns">
+          <div class="field">
+            <label for="col-address">Street address</label>
+            <select id="col-address"></select>
+          </div>
+          <div class="field">
+            <label for="col-city">City</label>
+            <select id="col-city"></select>
+          </div>
+          <div class="field">
+            <label for="col-postal">Postal code</label>
+            <select id="col-postal"></select>
+          </div>
+        </div>
+        <p id="address-note" class="help" hidden>
+          City and postal code are only used beside a street address. Pick the street address
+          column too.
+        </p>
         <div class="options">
           <div class="check">
             <input id="close-names" type="checkbox" />

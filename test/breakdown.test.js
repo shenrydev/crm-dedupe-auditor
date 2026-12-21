@@ -71,24 +71,32 @@ test("an empty file gives an empty table", () => {
 test("the built-in sample has an owner column to try this on", () => {
   require("../sample.js");
   const { parse } = require("../csv.js");
-  const { findDuplicates, guessColumns } = require("../match.js");
+  const { findDuplicates, guessColumns, guessAddressColumns } = require("../match.js");
   const parsed = parse(globalThis.DedupeSample.text);
   const column = parsed.headers.indexOf("Account Owner");
   assert.notEqual(column, -1);
-  const map = guessColumns(parsed.headers);
-  const found = findDuplicates(parsed.rows.map((row) => ({ name: row[map.name], website: row[map.website], email: row[map.email], phone: row[map.phone] })));
+  const map = Object.assign(guessColumns(parsed.headers), guessAddressColumns(parsed.headers));
+  const found = findDuplicates(
+    parsed.rows.map((row) => ({ name: row[map.name], website: row[map.website], email: row[map.email], phone: row[map.phone], address: row[map.address], city: row[map.city], postal: row[map.postal] })),
+  );
   const inGroup = parsed.rows.map(() => false);
   found.groups.forEach((group) => group.members.forEach((member) => (inGroup[member] = true)));
   const result = countByColumn(parsed.rows, column, inGroup);
-  assert.equal(found.stats.groups, 7);
+  assert.equal(found.stats.records, 27);
+  assert.equal(found.stats.groups, 8);
+  assert.equal(found.stats.strongGroups, 5);
+  // Two different companies in one building: joined by the address alone.
+  const last = found.groups[found.groups.length - 1];
+  assert.deepEqual(last.reasons.map((reason) => reason.type), ["address"]);
+  assert.equal(last.confidence, "review");
   assert.deepEqual(
     result.rows.map((row) => [row.blank ? "(blank)" : row.value, row.records, row.duplicates]),
     [
       ["Dana Whitlock", 7, 6],
       ["Marcus Oyelaran", 7, 4],
-      ["Priya Venkat", 5, 2],
+      ["Priya Venkat", 6, 3],
       ["(blank)", 4, 2],
-      ["Tomas Ashgrove", 2, 0],
+      ["Tomas Ashgrove", 3, 1],
     ],
   );
 });
