@@ -1,6 +1,6 @@
 # CRM Dedupe Auditor
 
-Find the duplicate accounts, contacts, and leads hiding in your CRM. Export a CSV, drop it on the page, and see which records are the same company or person entered more than once.
+Find the duplicate accounts, contacts, and leads hiding in your CRM. Export a CSV or .xlsx file, drop it on the page, and see which records are the same company or person entered more than once.
 
 Your file is read in your browser and never uploaded. No signup, no API keys, no tracking.
 
@@ -10,26 +10,29 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 
 ## What it does
 
-- **Reads any CRM export:** comma, semicolon, tab, or pipe separated. Up to 50 MB and 200,000 records.
-- **Picks the columns for you:** it guesses which columns hold name, website, email, and phone. Change any of them, or switch one off.
+- **Reads any CRM export:** CSV that is comma, semicolon, tab, or pipe separated, or an .xlsx workbook. Up to 50 MB and 200,000 records. A workbook with several sheets gets a sheet picker.
+- **Picks the columns for you:** it guesses which columns hold name, website, email, phone, and street address. Change any of them, or switch one off.
 - **Matches the way a person would:** "Harbor & Pine Logistics" and "Harbor and Pine Logistics, Inc." are the same company. So are `https://www.site.example/contact` and `site.example`, and `(555) 010-0101` and `555.010.0101`.
 - **Shows why:** every group lists what its records share.
 - **Sorts by confidence:** "Strong match" for groups you can merge with a quick look, "Needs review" for the ones that need a person.
 - **Suggests which record to keep:** the most complete one, the oldest, or the newest. Every other record in the group is marked "Merge into row N".
 - **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
 - **Matches people, not just companies:** pick first name, last name, and company to find the same person at the same company in a contact or lead list.
+- **Matches street addresses:** "100 Main Street, Suite 200" and "100 main st. #200" are the same address when the postal code or city agrees. A shared address on its own is always "Needs review".
 - **Handles free mailboxes:** tick one box to also match on company email domain. Gmail, Yahoo, Outlook and similar are never treated as a company.
 - **Checks a new list before you import it:** load a second CSV and see which rows are already in the first file, and why.
 - **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
 - **Previews each merge:** open "Merge preview" in a group to see the one record a merge would produce, field by field. Empty cells are filled from the other rows, and fields where the records disagree are marked as conflicts.
+- **Keeps the conflict count honest:** a record ID is different on every record, so it would be a conflict in every group. Columns like that are found, listed under "Left out of conflicts", and not counted. Tick or untick any column to change the list.
 - **Records your decisions:** mark each group "Merge" or "Not a duplicate". See the counts, filter the list by decision, and download the decisions.
+- **Loads your decisions back:** every group has a key made from its records. Load a decisions file you saved earlier and each decision goes back on the group with the same key.
 - **Shows where duplicates come from:** pick an owner or source column and see how many records each value has, how many sit in a duplicate group, and the share.
-- **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, suggested action, and your decision.
+- **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, suggested action, group key, and your decision.
 - **Exports the merged records:** download one row for each group with the merged values and a list of the fields in conflict.
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
-Press **Try it with sample data** on the page to see it work on made-up records first.
+Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date.
 
 ## Use it
 
@@ -53,9 +56,9 @@ cd crm-dedupe-auditor && python3 -m http.server 8000
 
 Then open `http://localhost:8000`.
 
-## Getting a CSV out of your CRM
+## Getting a file out of your CRM
 
-Build a report or list view of the records you want to check, include the name, website, email, and phone columns plus the record ID, and export it as CSV. Keeping the record ID means you can find each duplicate again when you merge. Add the record owner or lead source column if you want to see where duplicates come from.
+Build a report or list view of the records you want to check, include the name, website, email, and phone columns plus the record ID, and export it as CSV or .xlsx. Add the street, city, and postal code columns if you want to match on address. Keeping the record ID means you can find each duplicate again when you merge, and it keeps saved decisions attached to the right groups. Add the record owner or lead source column if you want to see where duplicates come from.
 
 ## How matching works
 
@@ -67,6 +70,8 @@ Each value is cleaned up before it is compared.
 | Website | `http://`, `https://`, `www.`, paths, and capitals | `www.brightwell.example` and `http://brightwell.example/about` |
 | Email | Capitals and spaces | `Finance@Brightwell.example` and `finance@brightwell.example` |
 | Phone | Spaces, dashes, dots, brackets, and a leading `+1` | `555-010-0105` and `+1 555 010 0105` |
+| Street address | Capitals, punctuation, accents, and common short forms: Street and St, Avenue and Ave, North and N. Suite, Ste, Unit, Apt, and `#` all mean the same thing | `220 Foundry Lane, Suite 5` and `220 Foundry Ln #5` |
+| Postal code | Spaces, dashes, capitals, and the last four digits of a nine digit code | `33602-1234` and `33602` |
 
 Two records land in the same group when they share any cleaned value. Groups chain: if A matches B on phone and B matches C on website, all three are one group.
 
@@ -74,6 +79,18 @@ Two records land in the same group when they share any cleaned value. Groups cha
 
 - **Strong match:** the group shares an email, or shares two or more kinds of value (for example name and phone).
 - **Needs review:** the group shares only one thing that is not an email. Two branches of one company can share a website. Two different companies can share a name.
+- A group held together by a street address alone is always "Needs review". See below.
+
+**Street address**
+
+Pick the street address column, and the city and postal code columns if the file has them. The page picks them for you when the headers leave no doubt. A file with both a billing street and a shipping street is left for you to choose.
+
+- A street address is never matched alone. It is paired with the postal code. When a record has no postal code, it is paired with the city. When a record has a street but neither, it is not matched on address.
+- If the file has no city or postal code column at all, the address cell is taken to hold the full address.
+- A line with no number in it, such as "Head office", is not used.
+- A different suite or unit is a different address.
+- Many companies share a building. An address match counts as one kind of value, so name plus address is a strong match. But when the address is the only thing joining records that otherwise do not match, the whole group is "Needs review", however strong its other matches are.
+- City and postal code are only used beside a street address.
 
 **Names spelled almost the same (optional)**
 
@@ -101,7 +118,7 @@ The results also say how many records sit on a free mailbox.
 
 **Check a new list against the file**
 
-Step 4 on the page takes a second CSV, such as a lead list you are about to import. Its name, website, email, phone, and person columns are found by their headers. Each row is marked "Already in your file" or "New", with the row it matched and the reason. Filter to the new rows and download them.
+Step 4 on the page takes a second CSV, such as a lead list you are about to import. Its name, website, email, phone, street address, and person columns are found by their headers. Each row is marked "Already in your file" or "New", with the row it matched and the reason. Filter to the new rows and download them.
 
 - A row counts as already there when any one value matches. Check the reason before you drop it.
 - Similar-name matching is not used here. Only exact matches after cleaning.
@@ -124,7 +141,19 @@ Open "Merge preview" in any group. It shows the record a merge would produce, on
 - A cell that is empty or a placeholder such as `N/A` is filled from the first other row in the group that has a real value. The field is marked "Filled from row N".
 - Where another row holds a different real value, the field is marked "Conflict" and the other values are listed with their rows. The kept record's value wins.
 - Values in the columns you matched on are compared after cleaning, so `(555) 010-0101` and `555.010.0101` are not a conflict. Other columns ignore capitals and extra spaces only.
-- Columns that are different on every record, such as a record ID or a created date, will show as conflicts. That is expected.
+- Columns listed under "Left out of conflicts" are shown with the tag "Expected to differ" and are not counted.
+
+**Left out of conflicts**
+
+A record ID is different on every record. Counted as a conflict, it would sit in every group and bury the real ones. So the page leaves some columns out of the conflict counts and lists them under the column pickers:
+
+- Any column where at least 95% of the real values in the whole file are different from each other, once the column has 20 or more real values. Blank cells and placeholders are not counted. Capitals and extra spaces are ignored.
+- The date column, when you ask to keep the oldest or the newest record.
+- The record ID column, when you pick one.
+
+The columns you match on are never picked this way. A conflict in a name or an email is worth seeing. Open "Change the columns left out" to tick a column that should be left out or untick one that should count. Your ticks win.
+
+Columns left out are still filled from other rows when the kept record is empty. They are not counted in the preview, and not listed in the "Conflicting fields" column of `merged-records.csv`.
 
 "Download merged records" saves `merged-records.csv`: one row for each group shown, with the merged values, the kept row, the rows merged into it, the fields filled from other rows, and the fields in conflict. Groups marked "Not a duplicate" are left out.
 
@@ -134,10 +163,23 @@ Each group has three choices: "Undecided", "Merge", and "Not a duplicate". They 
 
 - The page shows a count of each, and the "Decision" filter narrows the list to one of them.
 - A group marked "Not a duplicate" shows "Leave as is" for every record. It is left out of the merged records download and out of the owner or source table.
-- "Download groups as CSV" includes a "Decision" column.
-- "Download decisions" saves `decisions.csv`: one row for every group with its decision, the reason it matched, the row to keep, and the rows in the group.
+- "Download groups as CSV" includes a "Group key" column and a "Decision" column.
+- "Download decisions" saves `decisions.csv`: one row for every group with its key, its decision, the reason it matched, the row to keep, and the rows in the group.
 - Decisions are held in the page's memory only. Nothing is saved or sent. Reload the page or load another file and they are gone, so download them before you leave.
 - If you change a matching setting, a group made of the same rows keeps its decision. A group whose rows change loses it.
+
+**Group keys and loading decisions**
+
+Every group gets a key such as `g-618bde48576d2867`. It is made from which records are in the group, not from where they sit in the file, so sorting the file does not change it.
+
+- Pick a "Record ID column" and the key is made from the record IDs. It then survives edits to the records.
+- With no record ID column, the key is made from the cleaned values you match on. Edit one of those values, or change which columns you match on, and the key changes.
+- A record with a blank ID falls back to its cleaned values.
+- A group that gains or loses a record gets a new key, so it comes back as undecided. That is on purpose: it is no longer the group you looked at.
+
+"Load decisions" takes a CSV with a "Group key" column and a "Decision" column: a `decisions.csv` or `duplicate-groups.csv` saved from this page. Load the same export first, with the same columns picked, then load the decisions. The page says how many decisions were put back and how many keys in the file matched no group.
+
+The keys follow the same rule as the companion command line tool, so a groups file saved by its `audit --out` can be loaded here too, with "not a duplicate" typed in its Decision column. Pick the same record ID column here as you named there, or the keys will not match.
 
 **Duplicates by owner or source**
 
@@ -151,6 +193,18 @@ Open "Duplicates by owner or source" in the results and pick a column under "Gro
 
 Open "Data health" in the results to see, for every column, how many cells are filled, empty, or placeholders. For the columns you matched on, it also counts emails, websites, and phone numbers that cannot be used.
 
+**Spreadsheet workbooks (.xlsx)**
+
+Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by this page's own code. The first sheet is read. If the workbook has more than one sheet, a "Sheet" picker appears.
+
+- The first row with anything in it is the header row. Blank rows are skipped.
+- Formulas are not calculated. The page reads the value the spreadsheet program saved with each formula.
+- Dates stored as dates come through as day counts, such as `45292`. They are hard to read, and the oldest and newest rules may not read them at all. Format the date column as text before you save, or export CSV.
+- Number formats are not applied. A phone number stored as a number arrives as its digits.
+- Old `.xls` files, password protected workbooks, and `.xlsb` or `.ods` files are not read. Save as .xlsx or CSV.
+- The second list in step 4 and the decisions file must be CSV.
+- It needs a current browser. Unpacking relies on a built-in browser feature that older browsers lack. The page says so if it is missing. CSV still works.
+
 **What it skips on purpose**
 
 - Blank cells and placeholders such as `N/A`, `unknown`, `test`, and `000-000-0000`.
@@ -160,18 +214,20 @@ Open "Data health" in the results to see, for every column, how many cells are f
 
 - Loose fuzzy matching. The optional name check allows one typed character of difference and no more. `Harbor Logistics` and `Harbour Logistix` will not match on name.
 - Nicknames. `Bob` and `Robert` are different first names to this tool.
+- Checking addresses against a postal database. `100 Main Street` and `100 Main St` match. `100 Main Street` and `100 Main` do not, and a misspelled street name does not either.
+- Workbooks over 50 MB, or that unpack to more than 400 MB. Those are refused. Export CSV and split it.
 - Merging. It finds duplicates, previews the merge, and hands you a list. It never changes your CRM.
-- Saving your review. Decisions live in the open page only. Download them to keep them.
+- Saving your review. Decisions live in the open page only. Download them to keep them, and load the file back next time.
 - Picking a winner in a conflict. The kept record's value always wins in the preview and in the merged records file. Check conflicts by hand.
 - Listing more than five other values for one field in a merge preview. Past five it says how many more there are.
 
 ## Security
 
-Your file never leaves your browser, and the browser enforces that. Review decisions are never stored. Every export is protected against spreadsheet formula injection. Details and how to verify it are in [SECURITY.md](SECURITY.md).
+Your file never leaves your browser, and the browser enforces that. An .xlsx workbook is unpacked in the page under fixed limits, and anything odd is refused. Review decisions are never stored. Every export is protected against spreadsheet formula injection. Details and how to verify it are in [SECURITY.md](SECURITY.md).
 
 ## Run the tests
 
-Needs Node 20 or newer. No install step.
+Needs Node 20 or newer. No install step. The run is not instant: it reads a 200,000 row workbook and tries to unpack a file built to be huge.
 
 ```bash
 node --test
@@ -183,15 +239,17 @@ node --test
 |---|---|
 | `index.html` | The page |
 | `csv.js` | Reads and writes CSV, with no dependencies |
+| `xlsx.js` | Reads one sheet of an .xlsx workbook, with no dependencies |
 | `match.js` | Cleans values, groups duplicates, and picks the record to keep |
+| `keys.js` | Makes each group's key and reads a saved decisions file |
 | `health.js` | Measures how complete and clean each column is |
-| `merge.js` | Works out the single record a merge would produce |
+| `merge.js` | Works out the single record a merge would produce, and which columns are expected to differ |
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the reader, the matching, the second-list check, the data health check, the merge preview, the owner or source counts, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the group keys and decisions, the owner or source counts, and the security promises |
 
 ## Want a database that stays clean?
 
