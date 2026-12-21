@@ -299,6 +299,19 @@ details .help {
   margin: 0.75rem 0;
 }
 
+details + details {
+  margin-top: 0.75rem;
+}
+
+#breakdown .field {
+  max-width: 22rem;
+  margin-top: 0.9rem;
+}
+
+#breakdown th:first-child {
+  min-width: 7rem;
+}
+
 .keep,
 .merge {
   white-space: nowrap;

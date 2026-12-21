@@ -177,6 +177,35 @@
           </div>
         </details>
 
+        <details id="breakdown">
+          <summary>Duplicates by owner or source</summary>
+          <div class="field">
+            <label for="breakdown-column">Group duplicates by</label>
+            <select id="breakdown-column"></select>
+          </div>
+          <p class="help">
+            Pick a column such as record owner or lead source to see where duplicates come from.
+            Blank cells and placeholders are counted together as "(blank)". Groups you mark "Not a
+            duplicate" are not counted.
+          </p>
+          <div id="breakdown-results" hidden>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="breakdown-head">Value</th>
+                    <th>Records</th>
+                    <th>In a duplicate group</th>
+                    <th>Share</th>
+                  </tr>
+                </thead>
+                <tbody id="breakdown-rows"></tbody>
+              </table>
+            </div>
+            <p id="breakdown-note" class="help" hidden></p>
+          </div>
+        </details>
+
         <div id="group-tools" class="actions">
           <div class="field inline">
             <label for="filter">Show</label>
@@ -295,6 +324,7 @@
     <script src="match.js"></script>
     <script src="health.js"></script>
     <script src="merge.js"></script>
+    <script src="breakdown.js"></script>
     <script src="sample.js"></script>
     <script src="app.js"></script>
   </body>

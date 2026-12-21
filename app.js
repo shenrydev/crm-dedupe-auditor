@@ -6,6 +6,8 @@
   var MAX_BYTES = 50 * 1024 * 1024;
   var MAX_ROWS = 200000;
   var PAGE = 50;
+  // The most values listed in the "Group duplicates by" table.
+  var MAX_BREAKDOWN = 50;
   // The most different values listed for one field in a merge preview.
   var MAX_OTHERS = 5;
   // What a reviewer can say about a group. "" means no decision yet.
@@ -98,6 +100,17 @@
       option.value = String(index);
       dates.appendChild(option);
     });
+    var by = byId("breakdown-column");
+    by.textContent = "";
+    var notUsed = make("option", "", "Not used");
+    notUsed.value = "-1";
+    by.appendChild(notUsed);
+    parsed.headers.forEach(function (header, index) {
+      var option = make("option", "", header);
+      option.value = String(index);
+      by.appendChild(option);
+    });
+    by.value = "-1";
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
@@ -164,6 +177,7 @@
     chooseKeepers();
     render();
     renderHealth(map);
+    renderBreakdown();
     byId("results").hidden = false;
     runCross();
     if (moveFocus) byId("step-results").focus({ preventScroll: true });
@@ -364,6 +378,7 @@
     if (value === "") state.decisions.delete(key);
     else state.decisions.set(key, value);
     renderDecisionCounts();
+    renderBreakdown();
   }
 
   function renderDecisionCounts() {
@@ -377,6 +392,41 @@
         return decision.label + " " + count.format(totals[decision.value]);
       }).join(", ") +
       ".";
+  }
+
+  // Duplicates counted for each value of one column, such as owner or source.
+  // Groups marked "Not a duplicate" are not counted.
+  function renderBreakdown() {
+    var column = Number(byId("breakdown-column").value);
+    byId("breakdown-results").hidden = column < 0;
+    if (column < 0 || !state.result) return;
+    var inGroup = new Uint8Array(state.rows.length);
+    state.result.groups.forEach(function (group) {
+      if (group.decision === "not") return;
+      group.members.forEach(function (member) {
+        inGroup[member] = 1;
+      });
+    });
+    var result = window.DedupeBreakdown.countByColumn(state.rows, column, inGroup, { limit: MAX_BREAKDOWN });
+    byId("breakdown-head").textContent = state.headers[column];
+    var body = byId("breakdown-rows");
+    body.textContent = "";
+    result.rows.forEach(function (entry) {
+      var row = make("tr");
+      row.appendChild(make("th", "", entry.blank ? "(blank)" : entry.value));
+      row.appendChild(make("td", "", count.format(entry.records)));
+      row.appendChild(make("td", "", count.format(entry.duplicates)));
+      row.appendChild(make("td", "", Math.round(entry.share * 10) / 10 + "%"));
+      body.appendChild(row);
+    });
+    var note = byId("breakdown-note");
+    note.hidden = result.omitted.values === 0;
+    note.textContent =
+      "Showing the " + MAX_BREAKDOWN + " values with the most duplicates. " +
+      plural(result.omitted.values, "more value is", "more values are") + " not shown. " +
+      (result.omitted.values === 1 ? "It holds " : "They hold ") +
+      plural(result.omitted.records, "record", "records") + ", " +
+      count.format(result.omitted.duplicates) + " in a duplicate group.";
   }
 
   function why(group) {
@@ -772,13 +822,19 @@
   });
   byId("cross-export").addEventListener("click", exportCross);
   // The data health table is opened for the printout and put back afterwards.
+  // So is the "Group duplicates by" table, when a column is chosen for it.
   byId("print").addEventListener("click", function () {
     var health = byId("health");
+    var breakdown = byId("breakdown");
     var wasOpen = health.open;
+    var breakdownWasOpen = breakdown.open;
     health.open = true;
+    if (Number(byId("breakdown-column").value) >= 0) breakdown.open = true;
     window.print();
     health.open = wasOpen;
+    breakdown.open = breakdownWasOpen;
   });
+  byId("breakdown-column").addEventListener("change", renderBreakdown);
   byId("close-names").addEventListener("change", function () {
     run(false);
   });
