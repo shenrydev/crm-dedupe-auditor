@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "csv.js", "match.js", "health.js", "sample.js", "app.js"];
+const scripts = ["guard.js", "csv.js", "match.js", "health.js", "merge.js", "sample.js", "app.js"];
 const html = read("index.html");
 
 test("the page forbids all network requests and unsafe script sinks", () => {
@@ -49,6 +49,27 @@ test("the export neutralizes spreadsheet formulas", () => {
   const { serialize } = require("../csv.js");
   const out = serialize([["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "plain"]]);
   assert.equal(out.trim(), "'=1+1,'+1,'-1,'@SUM(A1),'\tx,plain");
+});
+
+test("every download goes through the one helper that neutralizes formulas", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/new Blob/g).length, 1);
+  assert.equal(app.match(/\.serialize\(/g).length, 1);
+  assert.equal(app.match(/createObjectURL/g).length, 1);
+  assert.match(app, /new Blob\(\["\\ufeff" \+ window\.DedupeCsv\.serialize\(rows\)\]/);
+  for (const name of scripts) {
+    if (name !== "app.js") assert.doesNotMatch(read(name), /Blob|createObjectURL|\.download\b/, `${name} builds a download`);
+  }
+});
+
+test("the logic modules never touch the page", () => {
+  for (const name of ["csv.js", "match.js", "health.js", "merge.js"]) {
+    assert.doesNotMatch(read(name), /\bdocument\b|\bwindow\b|\bnavigator\b/, `${name} reaches for the page`);
+  }
+});
+
+test("scripts never set inline styles, which the policy would block", () => {
+  for (const name of scripts) assert.doesNotMatch(read(name), /\.style\b|cssText|["']style["']/, `${name} sets an inline style`);
 });
 
 test("the sample data uses only reserved example domains and phone numbers", () => {

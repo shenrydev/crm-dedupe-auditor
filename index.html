@@ -187,8 +187,15 @@
             </select>
           </div>
           <button type="button" id="export" class="button">Download groups as CSV</button>
+          <button type="button" id="export-merged" class="button">Download merged records</button>
           <button type="button" id="print" class="button">Print summary</button>
         </div>
+
+        <p id="merge-help" class="help">
+          Open "Merge preview" in a group to see the one record a merge would produce. Empty cells
+          in the record to keep are filled from the other rows. "Download merged records" saves one
+          row for each group shown.
+        </p>
 
         <p id="none" class="help" hidden>No duplicates found on the columns you chose.</p>
         <div id="groups"></div>
@@ -269,6 +276,7 @@
     <script src="csv.js"></script>
     <script src="match.js"></script>
     <script src="health.js"></script>
+    <script src="merge.js"></script>
     <script src="sample.js"></script>
     <script src="app.js"></script>
   </body>

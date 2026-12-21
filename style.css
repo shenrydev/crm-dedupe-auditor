@@ -501,6 +501,39 @@ td:first-child {
   margin-top: 1rem;
 }
 
+/* The merge preview sits closed inside each group until it is asked for. */
+.preview {
+  margin-top: 0.75rem;
+  background: var(--surface);
+}
+
+.preview tbody th {
+  color: var(--muted);
+}
+
+.filled,
+.conflict {
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.filled {
+  color: var(--live);
+}
+
+.conflict {
+  color: var(--warn);
+}
+
+.others {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 footer {
   margin-top: 2.5rem;
   color: var(--muted);

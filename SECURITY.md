@@ -16,7 +16,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
 2. Load a file. No requests appear.
-3. Read the source. It is seven small files: `index.html`, `guard.js`, `csv.js`, `match.js`, `health.js`, `sample.js`, `app.js`.
+3. Read the source. It is eight small files: `index.html`, `guard.js`, `csv.js`, `match.js`, `health.js`, `merge.js`, `sample.js`, `app.js`.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. It works the same.
 
@@ -26,7 +26,7 @@ You can also download the repo, turn off your internet connection, and open `ind
 |---|---|
 | Your records being sent somewhere | The content security policy blocks every outbound request. There is no code that makes one. |
 | A CSV cell that contains script or HTML | The page never builds HTML from text. Cells are shown as plain text. Trusted Types is enforced, so browsers that support it refuse to let any script do otherwise. |
-| A CSV cell that contains a spreadsheet formula | In the download, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text and does not run it. |
+| A CSV cell that contains a spreadsheet formula | In every download, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text and does not run it. |
 | Running text as code | The policy blocks `eval` and similar. Inline scripts and inline styles are blocked too. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
 | A huge or broken file freezing the page | Files over 50 MB are refused. Only the first 200,000 records are read. Files that are not text are refused. |

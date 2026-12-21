@@ -504,6 +504,7 @@
       return isPlaceholder(text(value));
     },
     normalizeName: normalizeName,
+    normalizePersonName: normalizePersonName,
     normalizeDomain: normalizeDomain,
     normalizeEmail: normalizeEmail,
     normalizePhone: normalizePhone,

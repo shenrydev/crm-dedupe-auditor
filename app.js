@@ -6,6 +6,8 @@
   var MAX_BYTES = 50 * 1024 * 1024;
   var MAX_ROWS = 200000;
   var PAGE = 50;
+  // The most different values listed for one field in a merge preview.
+  var MAX_OTHERS = 5;
   var TYPES = ["name", "website", "email", "phone", "firstName", "lastName", "company"];
   var TYPE_LABELS = {
     name: "name",
@@ -130,6 +132,10 @@
     state.result = window.DedupeMatch.findDuplicates(records, {
       closeNames: byId("close-names").checked && map.name >= 0,
       emailDomains: emailDomains(map),
+    });
+    // A group keeps its number when the list is filtered.
+    state.result.groups.forEach(function (group, index) {
+      group.number = index + 1;
     });
     renderFreeMail(map);
     state.shown = PAGE;
@@ -323,6 +329,66 @@
     return member === group.keeper ? "Keep" : "Merge into row " + (group.keeper + 2);
   }
 
+  // The single record a merge of this group would produce.
+  function merged(group, map) {
+    return window.DedupeMerge.mergeGroup(state.rows, group.members, group.keeper, map);
+  }
+
+  function plural(number, one, many) {
+    return count.format(number) + " " + (number === 1 ? one : many);
+  }
+
+  // Built only when a preview is opened, so a long list of groups stays light.
+  function renderPreview(container, group, map) {
+    var result = merged(group, map);
+    container.textContent = "";
+    container.appendChild(
+      make(
+        "p",
+        "help",
+        "Merging " + plural(group.members.length, "record", "records") + " into row " + (group.keeper + 2) + ". " +
+          plural(result.filled, "field", "fields") + " filled from other rows. " +
+          plural(result.conflicts, "conflict", "conflicts") + ". In a conflict the kept record's value wins.",
+      ),
+    );
+    var wrap = make("div", "table-wrap");
+    var table = make("table");
+    var headRow = make("tr");
+    ["Field", "Merged value", "Came from", "Conflict"].forEach(function (title) {
+      headRow.appendChild(make("th", "", title));
+    });
+    var thead = make("thead");
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    var body = make("tbody");
+    result.fields.forEach(function (field, column) {
+      var row = make("tr");
+      row.appendChild(make("th", "", state.headers[column]));
+      row.appendChild(make("td", "", field.value));
+      var source = make("td");
+      if (field.source === "filled") source.appendChild(make("span", "filled", "Filled from row " + (field.from + 2)));
+      else source.textContent = field.source === "keeper" ? "Row " + (field.from + 2) + " (kept)" : "Empty in every row";
+      row.appendChild(source);
+      var conflict = make("td");
+      if (field.conflict) {
+        conflict.appendChild(make("span", "conflict", "Conflict"));
+        var others = make("ul", "others");
+        field.others.slice(0, MAX_OTHERS).forEach(function (other) {
+          others.appendChild(make("li", "", "Row " + (other.row + 2) + ": " + other.value));
+        });
+        if (field.others.length > MAX_OTHERS) {
+          others.appendChild(make("li", "", "and " + count.format(field.others.length - MAX_OTHERS) + " more"));
+        }
+        conflict.appendChild(others);
+      }
+      row.appendChild(conflict);
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    wrap.appendChild(table);
+    container.appendChild(wrap);
+  }
+
   function renderHealth(map) {
     var body = byId("health-rows");
     body.textContent = "";
@@ -374,6 +440,7 @@
     });
 
     byId("group-tools").hidden = stats.groups === 0;
+    byId("merge-help").hidden = stats.groups === 0;
     byId("none").hidden = stats.groups !== 0;
     renderGroups();
   }
@@ -394,10 +461,10 @@
       container.appendChild(make("p", "help", "No groups match this filter."));
     }
 
-    groups.slice(0, state.shown).forEach(function (group, index) {
+    groups.slice(0, state.shown).forEach(function (group) {
       var card = make("article", "group");
       var head = make("div", "group-head");
-      head.appendChild(make("h3", "", "Group " + (index + 1) + ": " + group.members.length + " records"));
+      head.appendChild(make("h3", "", "Group " + group.number + ": " + group.members.length + " records"));
       head.appendChild(
         make("span", "badge badge-" + group.confidence, group.confidence === "strong" ? "Strong match" : "Needs review"),
       );
@@ -436,6 +503,15 @@
       table.appendChild(body);
       wrap.appendChild(table);
       card.appendChild(wrap);
+
+      var preview = make("details", "preview");
+      preview.appendChild(make("summary", "", "Merge preview"));
+      var previewBody = make("div");
+      preview.appendChild(previewBody);
+      preview.addEventListener("toggle", function () {
+        if (preview.open && !previewBody.firstChild) renderPreview(previewBody, group, map);
+      });
+      card.appendChild(preview);
       container.appendChild(card);
     });
 
@@ -449,7 +525,7 @@
   function exportGroups() {
     if (!state.result) return;
     var rows = [["Group", "Match", "Why", "Suggested action", "Row in file"].concat(state.headers)];
-    visibleGroups().forEach(function (group, index) {
+    visibleGroups().forEach(function (group) {
       var why = group.reasons
         .map(function (reason) {
           return reason.label + ": " + reason.value;
@@ -458,7 +534,7 @@
       group.members.forEach(function (member) {
         rows.push(
           [
-            index + 1,
+            group.number,
             group.confidence === "strong" ? "Strong match" : "Needs review",
             why,
             (group.confidence === "strong" ? "" : "Review first: ") + action(group, member),
@@ -470,6 +546,42 @@
       });
     });
     download(rows, "duplicate-groups.csv");
+  }
+
+  // One row per group: the record a merge would produce.
+  function exportMerged() {
+    if (!state.result) return;
+    var map = mapping();
+    var rows = [
+      ["Group", "Match", "Kept row", "Merged rows", "Fields filled from other rows", "Conflicting fields"].concat(state.headers),
+    ];
+    visibleGroups().forEach(function (group) {
+      var result = merged(group, map);
+      var filled = [];
+      var conflicts = [];
+      result.fields.forEach(function (field, column) {
+        if (field.source === "filled") filled.push(state.headers[column] + " (row " + (field.from + 2) + ")");
+        if (field.conflict) conflicts.push(state.headers[column]);
+      });
+      rows.push(
+        [
+          group.number,
+          group.confidence === "strong" ? "Strong match" : "Needs review",
+          group.keeper + 2,
+          group.members
+            .filter(function (member) {
+              return member !== group.keeper;
+            })
+            .map(function (member) {
+              return member + 2;
+            })
+            .join("; "),
+          filled.join("; "),
+          conflicts.join("; "),
+        ].concat(result.values),
+      );
+    });
+    download(rows, "merged-records.csv");
   }
 
   byId("file").addEventListener("change", function (event) {
@@ -567,4 +679,5 @@
     renderGroups();
   });
   byId("export").addEventListener("click", exportGroups);
+  byId("export-merged").addEventListener("click", exportMerged);
 })();
