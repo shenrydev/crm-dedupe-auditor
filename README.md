@@ -241,6 +241,7 @@ node --test
 | `csv.js` | Reads and writes CSV, with no dependencies |
 | `xlsx.js` | Reads one sheet of an .xlsx workbook, with no dependencies |
 | `match.js` | Cleans values, groups duplicates, and picks the record to keep |
+| `worker.js` | Runs the comparison for large files in the background, so the page stays usable |
 | `keys.js` | Makes each group's key and reads a saved decisions file |
 | `health.js` | Measures how complete and clean each column is |
 | `merge.js` | Works out the single record a merge would produce, and which columns are expected to differ |

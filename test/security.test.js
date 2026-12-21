@@ -66,8 +66,12 @@ test("review decisions are held in page memory and nowhere else", () => {
   const app = read("app.js");
   assert.match(app, /decisions: new Map\(\)/);
   for (const name of scripts) {
-    assert.doesNotMatch(read(name), /\b(caches|cookieStore|showSaveFilePicker|BroadcastChannel|postMessage|window\.name)\b/, `${name} could keep or pass on data`);
+    assert.doesNotMatch(read(name), /\b(caches|cookieStore|showSaveFilePicker|BroadcastChannel|window\.name)\b/, `${name} could keep or pass on data`);
+    // Only the page talks to the worker, in one place, and decisions are not part of what it sends.
+    if (name !== "app.js") assert.doesNotMatch(read(name), /postMessage/, `${name} could pass on data`);
   }
+  assert.equal(app.match(/postMessage/g).length, 1);
+  assert.match(app, /worker\.postMessage\(\{\s*ticket: ticket,\s*records: records,\s*options: options,\s*ids:/);
   assert.match(html, /Decisions are held in\s+this page's memory only/);
 });
 
@@ -100,11 +104,11 @@ test("there are no dependencies to compromise", () => {
 
 // ---- The .xlsx reader, saved decisions, and large files ----
 
-test("the content security policy is exactly the strict one, with nothing added for workbooks", () => {
+test("the content security policy is exactly the strict one, with one named rule for the worker", () => {
   const policy = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
   assert.equal(
     policy,
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types dedupe-worker",
   );
   assert.doesNotMatch(policy, /worker-src|blob:|data:|wasm/);
 });
@@ -323,4 +327,63 @@ test("a 200,000 row file goes through the new steps without holding the page for
   // The steps added for conflicts, keys and decisions are a small part of a run.
   assert.ok(added < 3000, "the new steps took " + added + " ms");
   assert.ok(matching < 20000, "matching took " + matching + " ms");
+});
+
+// ---- The background worker ----
+
+test("the page can load one script as a worker, and only worker.js", () => {
+  const app = read("app.js");
+  // One rule, made once, and it ignores what it is given.
+  assert.equal(app.match(/createPolicy\(/g).length, 1);
+  assert.match(app, /createPolicy\("dedupe-worker", \{\s*createScriptURL: function \(\) \{\s*return "worker\.js";\s*\},\s*\}\)/);
+  assert.doesNotMatch(app, /createHTML|createScript\b|"default"/);
+  assert.equal(app.match(/new Worker\(/g).length, 1);
+  assert.match(app, /new Worker\(workerAddress\(\)\)/);
+  assert.doesNotMatch(app, /SharedWorker|serviceWorker|importScripts/);
+});
+
+test("the worker only compares: no network, storage, files, or code from text", () => {
+  const worker = read("worker.js");
+  assert.equal(worker.match(/importScripts\(/g).length, 1);
+  assert.match(worker, /importScripts\("match\.js", "keys\.js"\);/);
+  assert.doesNotMatch(
+    worker,
+    /fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|indexedDB|caches|localStorage|\beval\b|Function\(|setTimeout|setInterval|Blob|URL\b|FileReader|new Worker|BroadcastChannel|navigator/,
+  );
+});
+
+test("the worker finds the same groups and keys as the page does", () => {
+  const vm = require("node:vm");
+  const match = require("../match.js");
+  const keys = require("../keys.js");
+  const { parse } = require("../csv.js");
+  const sent = [];
+  const scope = { postMessage: (message) => sent.push(message) };
+  scope.self = scope;
+  scope.importScripts = (...names) => names.forEach((name) => vm.runInContext(read(name), context));
+  const context = vm.createContext(scope);
+  vm.runInContext(read("worker.js"), context);
+  require("../sample.js");
+  const parsed = parse(globalThis.DedupeSample.text);
+  const guess = match.guessColumns(parsed.headers);
+  const records = parsed.rows.map((row) => {
+    const record = {};
+    Object.keys(guess).forEach((type) => {
+      if (guess[type] >= 0) record[type] = row[guess[type]];
+    });
+    return record;
+  });
+  const options = { closeNames: true, emailDomains: false };
+  [null, parsed.rows.map((row) => row[0])].forEach((ids, index) => {
+    scope.onmessage({ data: { ticket: index + 1, records, options, ids } });
+    const reply = JSON.parse(JSON.stringify(sent[index]));
+    const here = match.findDuplicates(records, options);
+    assert.equal(reply.ticket, index + 1);
+    assert.deepEqual(reply.result, JSON.parse(JSON.stringify(here)));
+    assert.deepEqual(reply.keys, keys.groupKeys(here.groups, records, parsed.rows, ids ? 0 : -1));
+    assert.ok(reply.keys.length > 0);
+  });
+  // A job it cannot read is reported, not thrown.
+  scope.onmessage({ data: { ticket: 9, records: null, options } });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[2])), { ticket: 9, failed: true });
 });
