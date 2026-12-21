@@ -97,3 +97,230 @@ test("there are no dependencies to compromise", () => {
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 });
+
+// ---- The .xlsx reader, saved decisions, and large files ----
+
+test("the content security policy is exactly the strict one, with nothing added for workbooks", () => {
+  const policy = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
+  assert.equal(
+    policy,
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+  );
+  assert.doesNotMatch(policy, /worker-src|blob:|data:|wasm/);
+});
+
+test("the workbook reader can only turn bytes into rows", () => {
+  const reader = read("xlsx.js");
+  // Nothing that opens, saves, sends, or runs anything, and no second thread.
+  assert.doesNotMatch(reader, /FileReader|Blob|URL\b|Worker|require\s*\(|WebAssembly|\bopen\s*\(|showOpenFilePicker/);
+  // One way to unpack, and it is the browser's own.
+  assert.equal(reader.match(/new DecompressionStream\("deflate-raw"\)/g).length, 1);
+  assert.equal(reader.match(/DecompressionStream\(/g).length, 1);
+  const xlsx = require("../xlsx.js");
+  assert.ok(Object.isFrozen(xlsx.LIMITS));
+  assert.deepEqual(xlsx.LIMITS, { maxEntries: 2000, maxUnpackedBytes: 400 * 1024 * 1024, maxCells: 50 * 1000 * 1000, maxColumns: 16384 });
+  // The page never raises a limit, and caps the rows like it does for CSV.
+  const app = read("app.js");
+  assert.doesNotMatch(app, /limits\s*:/);
+  assert.match(app, /DedupeXlsx\.read\(book\.bytes, \{\s*sheetIndex: sheetIndex,\s*maxRows: MAX_ROWS,/);
+});
+
+test("every file is checked for size before it is read, and read in the page", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/new FileReader\(\)/g).length, 3);
+  assert.equal(app.match(/file\.size > MAX_BYTES/g).length, 3);
+  assert.equal(app.match(/readAsArrayBuffer\(file\)/g).length, 1);
+  assert.equal(app.match(/readAsText\(file\)/g).length, 2);
+  assert.doesNotMatch(app, /readAsDataURL|readAsBinaryString/);
+});
+
+// A zip with nothing compressed, small enough to build by hand here.
+// entries: [{ name, data, flags, method, unpacked, raw }].
+function storedZip(entries, totalEntries) {
+  const parts = [];
+  const directory = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name);
+    const data = entry.raw || Buffer.from(entry.data || "");
+    const unpacked = entry.unpacked === undefined ? data.length : entry.unpacked;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(entry.flags || 0, 6);
+    local.writeUInt16LE(entry.method || 0, 8);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(unpacked, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(entry.flags || 0, 8);
+    central.writeUInt16LE(entry.method || 0, 10);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(unpacked, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    parts.push(local, name, data);
+    directory.push(central, name);
+    offset += 30 + name.length + data.length;
+  }
+  const list = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(totalEntries === undefined ? entries.length : totalEntries, 8);
+  end.writeUInt16LE(totalEntries === undefined ? entries.length : totalEntries, 10);
+  end.writeUInt32LE(list.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat(parts.concat([list, end]));
+}
+
+const WORKBOOK = '<workbook><sheets><sheet name="Leads" sheetId="1"/></sheets></workbook>';
+const cell = (text) => `<c t="inlineStr"><is><t>${text}</t></is></c>`;
+const SHEET = `<worksheet><sheetData><row>${cell("Name")}${cell("Email")}</row><row>${cell("Acme")}${cell("a@acme.example")}</row></sheetData></worksheet>`;
+const book = (sheet, extra) => storedZip([{ name: "xl/workbook.xml", data: WORKBOOK }, Object.assign({ name: "xl/worksheets/sheet1.xml", data: SHEET }, sheet)].concat(extra || []));
+
+test("a hostile workbook is refused, not read", async () => {
+  const xlsx = require("../xlsx.js");
+  assert.deepEqual((await xlsx.read(book())).rows, [["Name", "Email"], ["Acme", "a@acme.example"]]);
+  const refused = async (bytes, pattern, options) => {
+    const result = await xlsx.read(bytes, options);
+    assert.equal(result.ok, false);
+    assert.match(result.message, pattern);
+  };
+  // Entity tricks: a DOCTYPE or an ENTITY anywhere in a part.
+  await refused(book({ data: '<!DOCTYPE x [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>' + SHEET }), /DOCTYPE or ENTITY/);
+  await refused(book({ data: '<!ENTITY xxe SYSTEM "file:///etc/passwd">' + SHEET }), /DOCTYPE or ENTITY/);
+  await refused(storedZip([{ name: "xl/workbook.xml", data: "<!doctype x>" + WORKBOOK }, { name: "xl/worksheets/sheet1.xml", data: SHEET }]), /DOCTYPE or ENTITY/);
+  // Encrypted, zip64, and split archives.
+  await refused(book({ flags: 0x0001 }), /password protected/);
+  await refused(book({ flags: 0x0040 }), /password protected/);
+  await refused(book({ unpacked: 0xffffffff }), /zip64/);
+  const split = book();
+  split.writeUInt16LE(1, split.length - 22 + 4);
+  await refused(split, /split across several parts/);
+  const zip64 = book();
+  zip64.writeUInt32LE(0xffffffff, zip64.length - 22 + 16);
+  await refused(zip64, /zip64/);
+  // The same entry name twice.
+  await refused(book({}, [{ name: "xl/worksheets/sheet1.xml", data: SHEET }]), /damaged/);
+  // Too many entries.
+  const many = [];
+  for (let i = 0; i <= xlsx.LIMITS.maxEntries; i++) many.push({ name: "junk/" + i });
+  await refused(storedZip(many), /The limit is 2000/);
+  // More cells than the limit.
+  await refused(book(), /too many cells/, { limits: { maxCells: 3 } });
+  // More unpacked bytes than the limit, across the parts together.
+  await refused(book(), /unpacks to more than/, { limits: { maxUnpackedBytes: WORKBOOK.length + 10 } });
+  // A way of packing that is not the one way allowed.
+  await refused(book({ method: 9 }), /not supported/);
+  // Not a workbook at all, or cut short at every length.
+  await refused(Buffer.from("Name,Email\n=cmd,a@acme.example\n"), /does not look like an \.xlsx file/);
+  const whole = book();
+  for (let length = 4; length < whole.length; length += 7) assert.equal((await xlsx.read(whole.subarray(0, length))).ok, false, "cut at " + length);
+});
+
+test("a small workbook that would unpack to a huge one is stopped while it unpacks", async () => {
+  const zlib = require("node:zlib");
+  const xlsx = require("../xlsx.js");
+  // 200 MB of zeros in about 200 KB. The entry says it holds 50 bytes.
+  const packed = zlib.deflateRawSync(Buffer.alloc(200 * 1024 * 1024), { level: 9 });
+  assert.ok(packed.length < 300 * 1024);
+  const before = process.memoryUsage().arrayBuffers;
+  const started = Date.now();
+  const lying = await xlsx.read(book({ raw: packed, method: 8, unpacked: 50 }));
+  assert.equal(lying.ok, false);
+  assert.ok(Date.now() - started < 2000, "took too long");
+  assert.ok(process.memoryUsage().arrayBuffers - before < 64 * 1024 * 1024, "too much was unpacked");
+  // Honest about its size: refused before a byte is unpacked.
+  const honest = await xlsx.read(book({ raw: packed, method: 8, unpacked: 200 * 1024 * 1024 }), { limits: { maxUnpackedBytes: 10 * 1024 * 1024 } });
+  assert.match(honest.message, /unpacks to more than 10 MB/);
+  const reader = read("xlsx.js");
+  // The count is kept as the bytes come out, and the compressed bytes go in a little at a time.
+  assert.match(reader, /size \+= step\.value\.length;\s*if \(size > allowed\) \{/);
+  assert.match(reader, /var SLICE = 4096;/);
+});
+
+test("names and markup inside a workbook are only ever text", async () => {
+  const xlsx = require("../xlsx.js");
+  const hostile = storedZip([
+    { name: "xl/workbook.xml", data: '<workbook><sheets><sheet name="&lt;img src=x onerror=alert(1)&gt;" r:id="__proto__"/></sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", data: '<Relationships><Relationship Id="__proto__" Target="../../../etc/passwd"/><Relationship Id="constructor" Target="https://evil.example/x"/></Relationships>' },
+    { name: "xl/worksheets/sheet1.xml", data: SHEET },
+    { name: "../../outside.txt", data: "x" },
+  ]);
+  const result = await xlsx.read(hostile);
+  // The target names no entry in the file, so there is nothing to read.
+  assert.equal(result.ok, false);
+  assert.match(result.message, /could not be found inside the file/);
+  assert.equal({}.Target, undefined);
+  const named = await xlsx.read(storedZip([{ name: "xl/workbook.xml", data: '<workbook><sheets><sheet name="&lt;script&gt;alert(1)&lt;/script&gt;"/></sheets></workbook>' }, { name: "xl/worksheets/sheet1.xml", data: SHEET.replace("Acme", "&lt;img src=x onerror=alert(1)&gt;") }]));
+  assert.deepEqual(named.sheets, ["<script>alert(1)</script>"]);
+  assert.equal(named.rows[1][0], "<img src=x onerror=alert(1)>");
+  // The page shows both with textContent, like every other value. See the test above on HTML.
+  const app = read("app.js");
+  assert.match(app, /var option = make\("option", "", name\);/);
+});
+
+test("a hostile decisions file can set a decision and nothing else", () => {
+  const keys = require("../keys.js");
+  const { parse } = require("../csv.js");
+  const file = parse(
+    [
+      "Group key,Decision,Group key,Decision",
+      "__proto__,Merge,g-1,Merge",
+      "constructor,Not a duplicate,g-2,Merge",
+      "g-aaaaaaaaaaaaaaaa,__proto__,g-3,Merge",
+      "g-aaaaaaaaaaaaaaaa,=HYPERLINK(\"http://evil.example\"),g-4,Merge",
+      "<img src=x onerror=alert(1)>,merge,g-5,Merge",
+      "g-bbbbbbbbbbbbbbbb,Not a duplicate,g-6,Merge",
+    ].join("\n"),
+  );
+  const result = keys.readDecisions(file.headers, file.rows);
+  assert.equal(result.ok, true);
+  assert.ok(result.decisions instanceof Map);
+  result.decisions.forEach((decision) => assert.match(decision, /^(merge|not)$/));
+  assert.equal(result.notUnderstood, 2);
+  assert.equal({}.merge, undefined);
+  // Only a group whose own key is in the file is touched.
+  const groups = [{ key: "g-bbbbbbbbbbbbbbbb" }, { key: "g-cccccccccccccccc" }];
+  const matched = keys.matchDecisions(groups, result.decisions);
+  assert.deepEqual(matched.restored, [{ group: groups[0], decision: "not" }]);
+  assert.equal(matched.unmatched, 3);
+  // The page reads a decisions file as text, under the same size and row limits, and shows what it says with textContent.
+  const app = read("app.js");
+  assert.match(app, /function loadDecisions\(text, fileName\) \{[\s\S]*?DedupeCsv\.parse\(text, \{ maxRows: MAX_ROWS \}\)/);
+  assert.match(app, /status\.textContent =\s*"Restored "/);
+  // The key and the decision are the only things taken from it.
+  assert.doesNotMatch(read("keys.js"), /\bJSON\b|\bObject\.assign\b/);
+});
+
+test("a 200,000 row file goes through the new steps without holding the page for long", async () => {
+  const match = require("../match.js");
+  const merge = require("../merge.js");
+  const keys = require("../keys.js");
+  const rows = [];
+  for (let i = 0; i < 200000; i++) {
+    const twin = i % 20 === 19 ? i - 7 : i;
+    rows.push(["A-" + i, "Company " + twin + (twin === i ? " Holdings" : " HOLDINGS INC."), "team@site" + i + ".example", twin + (twin === i ? " Main Street" : " Main St"), "Tampa", String(10000 + (twin % 80000)), "Owner " + (i % 12)]);
+  }
+  const records = rows.map((row) => ({ name: row[1], email: row[2], address: row[3], city: row[4], postal: row[5] }));
+  let started = Date.now();
+  const result = match.findDuplicates(records);
+  const matching = Date.now() - started;
+  assert.equal(result.stats.groups, 10000);
+  started = Date.now();
+  assert.deepEqual(merge.expectedToDiffer(rows, 7, { skip: [1, 2, 3, 4, 5] }), [0]);
+  const made = keys.groupKeys(result.groups, records, rows, 0);
+  const withoutId = keys.groupKeys(result.groups, records, rows, -1);
+  const decisions = new Map(made.map((key, index) => [key, index % 2 ? "merge" : "not"]));
+  result.groups.forEach((group, index) => {
+    group.key = made[index];
+  });
+  const restored = keys.matchDecisions(result.groups, decisions).restored.length;
+  const added = Date.now() - started;
+  assert.equal(new Set(made).size, 10000);
+  assert.equal(new Set(withoutId).size, 10000);
+  assert.equal(restored, 10000);
+  // The steps added for conflicts, keys and decisions are a small part of a run.
+  assert.ok(added < 3000, "the new steps took " + added + " ms");
+  assert.ok(matching < 20000, "matching took " + matching + " ms");
+});
