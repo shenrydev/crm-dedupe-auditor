@@ -27,7 +27,7 @@ You can also download the repo, turn off your internet connection, and open `ind
 |---|---|
 | Your records being sent somewhere | The content security policy blocks every outbound request. There is no code that makes one. |
 | A CSV cell that contains script or HTML | The page never builds HTML from text. Cells are shown as plain text. Trusted Types is enforced, so browsers that support it refuse to let any script do otherwise. |
-| A CSV cell that contains a spreadsheet formula | In every download, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text and does not run it. |
+| A CSV cell that contains a spreadsheet formula | In every download, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text. A plain signed number such as `-40` and a phone number such as `+1 555 010 0199` are left as typed, because they hold nothing a spreadsheet could run. The `'` means a spreadsheet shows the cell as text and does not run it. |
 | Running text as code | The policy blocks `eval` and similar. Inline scripts and inline styles are blocked too. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
 | A huge or broken file freezing the page | Files over 50 MB are refused. Only the first 200,000 records are read. Files that are not text are refused. |

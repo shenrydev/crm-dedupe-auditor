@@ -47,8 +47,8 @@ test("the file's contents never reach the address bar or browser history", () =>
 
 test("the export neutralizes spreadsheet formulas", () => {
   const { serialize } = require("../csv.js");
-  const out = serialize([["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "plain"]]);
-  assert.equal(out.trim(), "'=1+1,'+1,'-1,'@SUM(A1),'\tx,plain");
+  const out = serialize([["=1+1", "+A1", "-A1", "@SUM(A1)", "\tx", "plain"]]);
+  assert.equal(out.trim(), "'=1+1,'+A1,'-A1,'@SUM(A1),'\tx,plain");
 });
 
 test("every download goes through the one helper that neutralizes formulas", () => {
