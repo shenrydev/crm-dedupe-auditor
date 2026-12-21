@@ -501,6 +501,49 @@ td:first-child {
   margin-top: 1rem;
 }
 
+/* Three radio buttons for each group: undecided, merge, or not a duplicate. */
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.1rem;
+  min-width: 0;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.decision legend {
+  float: left;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.75rem;
+}
+
+.choice input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.choice input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.choice label {
+  margin: 0;
+  font-weight: 400;
+}
+
 /* The merge preview sits closed inside each group until it is asked for. */
 .preview {
   margin-top: 0.75rem;

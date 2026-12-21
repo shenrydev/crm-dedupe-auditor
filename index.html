@@ -186,16 +186,34 @@
               <option value="review">Needs review only</option>
             </select>
           </div>
+          <div class="field inline">
+            <label for="decision-filter">Decision</label>
+            <select id="decision-filter">
+              <option value="any">Any decision</option>
+              <option value="undecided">Undecided</option>
+              <option value="merge">Merge</option>
+              <option value="not">Not a duplicate</option>
+            </select>
+          </div>
           <button type="button" id="export" class="button">Download groups as CSV</button>
           <button type="button" id="export-merged" class="button">Download merged records</button>
+          <button type="button" id="export-decisions" class="button">Download decisions</button>
           <button type="button" id="print" class="button">Print summary</button>
         </div>
 
-        <p id="merge-help" class="help">
-          Open "Merge preview" in a group to see the one record a merge would produce. Empty cells
-          in the record to keep are filled from the other rows. "Download merged records" saves one
-          row for each group shown.
-        </p>
+        <div id="review-help">
+          <p class="help">
+            Open "Merge preview" in a group to see the one record a merge would produce. Empty
+            cells in the record to keep are filled from the other rows. "Download merged records"
+            saves one row for each group shown, and leaves out groups marked "Not a duplicate".
+          </p>
+          <p class="help">
+            Mark each group "Merge" or "Not a duplicate" as you review it. Decisions are held in
+            this page's memory only. Nothing is saved or sent. They are gone when you reload the
+            page or load another file, so press "Download decisions" to keep your work.
+          </p>
+          <p id="decision-counts" class="help" role="status"></p>
+        </div>
 
         <p id="none" class="help" hidden>No duplicates found on the columns you chose.</p>
         <div id="groups"></div>

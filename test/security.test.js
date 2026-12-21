@@ -62,6 +62,15 @@ test("every download goes through the one helper that neutralizes formulas", () 
   }
 });
 
+test("review decisions are held in page memory and nowhere else", () => {
+  const app = read("app.js");
+  assert.match(app, /decisions: new Map\(\)/);
+  for (const name of scripts) {
+    assert.doesNotMatch(read(name), /\b(caches|cookieStore|showSaveFilePicker|BroadcastChannel|postMessage|window\.name)\b/, `${name} could keep or pass on data`);
+  }
+  assert.match(html, /Decisions are held in\s+this page's memory only/);
+});
+
 test("the logic modules never touch the page", () => {
   for (const name of ["csv.js", "match.js", "health.js", "merge.js"]) {
     assert.doesNotMatch(read(name), /\bdocument\b|\bwindow\b|\bnavigator\b/, `${name} reaches for the page`);

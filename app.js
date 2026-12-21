@@ -8,6 +8,12 @@
   var PAGE = 50;
   // The most different values listed for one field in a merge preview.
   var MAX_OTHERS = 5;
+  // What a reviewer can say about a group. "" means no decision yet.
+  var DECISIONS = [
+    { value: "", label: "Undecided" },
+    { value: "merge", label: "Merge" },
+    { value: "not", label: "Not a duplicate" },
+  ];
   var TYPES = ["name", "website", "email", "phone", "firstName", "lastName", "company"];
   var TYPE_LABELS = {
     name: "name",
@@ -19,7 +25,20 @@
     company: "company",
   };
 
-  var state = { fileName: "", headers: [], rows: [], truncated: false, result: null, shown: PAGE, cross: null, crossShown: PAGE };
+  // Decisions are held here, in the page's memory, and nowhere else. They are
+  // keyed by the rows in a group, so a group that comes out the same after a
+  // setting changes keeps its decision.
+  var state = {
+    fileName: "",
+    headers: [],
+    rows: [],
+    truncated: false,
+    result: null,
+    shown: PAGE,
+    cross: null,
+    crossShown: PAGE,
+    decisions: new Map(),
+  };
   var count = new Intl.NumberFormat("en-US");
 
   function byId(id) {
@@ -54,6 +73,7 @@
     state.headers = parsed.headers;
     state.rows = parsed.rows;
     state.truncated = parsed.truncated;
+    state.decisions = new Map();
     byId("file-status").textContent =
       fileName + ": " + count.format(parsed.rows.length) + " records, " + parsed.headers.length + " columns.";
 
@@ -81,6 +101,7 @@
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
+    byId("decision-filter").value = "any";
     byId("mapping").hidden = false;
     byId("cross").hidden = false;
     byId("cross-sample").hidden = !(window.DedupeSample && text === window.DedupeSample.text);
@@ -136,6 +157,7 @@
     // A group keeps its number when the list is filtered.
     state.result.groups.forEach(function (group, index) {
       group.number = index + 1;
+      group.decision = state.decisions.size > 0 ? state.decisions.get(group.members.join(",")) || "" : "";
     });
     renderFreeMail(map);
     state.shown = PAGE;
@@ -326,7 +348,43 @@
   }
 
   function action(group, member) {
+    if (group.decision === "not") return "Leave as is";
     return member === group.keeper ? "Keep" : "Merge into row " + (group.keeper + 2);
+  }
+
+  function decisionLabel(group) {
+    return DECISIONS.filter(function (decision) {
+      return decision.value === group.decision;
+    })[0].label;
+  }
+
+  function setDecision(group, value) {
+    group.decision = value;
+    var key = group.members.join(",");
+    if (value === "") state.decisions.delete(key);
+    else state.decisions.set(key, value);
+    renderDecisionCounts();
+  }
+
+  function renderDecisionCounts() {
+    var totals = { "": 0, merge: 0, not: 0 };
+    state.result.groups.forEach(function (group) {
+      totals[group.decision]++;
+    });
+    byId("decision-counts").textContent =
+      "Decisions so far: " +
+      DECISIONS.map(function (decision) {
+        return decision.label + " " + count.format(totals[decision.value]);
+      }).join(", ") +
+      ".";
+  }
+
+  function why(group) {
+    return group.reasons
+      .map(function (reason) {
+        return reason.label + ": " + reason.value;
+      })
+      .join("; ");
   }
 
   // The single record a merge of this group would produce.
@@ -409,8 +467,10 @@
 
   function visibleGroups() {
     var filter = byId("filter").value;
+    var decision = byId("decision-filter").value;
     return state.result.groups.filter(function (group) {
-      return filter === "all" || group.confidence === filter;
+      if (filter !== "all" && group.confidence !== filter) return false;
+      return decision === "any" || group.decision === (decision === "undecided" ? "" : decision);
     });
   }
 
@@ -440,7 +500,8 @@
     });
 
     byId("group-tools").hidden = stats.groups === 0;
-    byId("merge-help").hidden = stats.groups === 0;
+    byId("review-help").hidden = stats.groups === 0;
+    renderDecisionCounts();
     byId("none").hidden = stats.groups !== 0;
     renderGroups();
   }
@@ -488,12 +549,22 @@
       thead.appendChild(headRow);
       table.appendChild(thead);
       var body = make("tbody");
+      var suggestions = [];
+      // Run again when the decision changes, so the card never needs rebuilding.
+      function showSuggestions() {
+        suggestions.forEach(function (entry) {
+          entry.node.className = entry.member === group.keeper && group.decision !== "not" ? "keep" : "merge";
+          entry.node.textContent = action(group, entry.member);
+        });
+      }
       group.members.forEach(function (member) {
         var row = make("tr");
         // Row numbers match the file as a spreadsheet shows it: the header is row 1.
         row.appendChild(make("td", "", String(member + 2)));
         var suggested = make("td");
-        suggested.appendChild(make("span", member === group.keeper ? "keep" : "merge", action(group, member)));
+        var suggestion = make("span");
+        suggestions.push({ node: suggestion, member: member });
+        suggested.appendChild(suggestion);
         row.appendChild(suggested);
         shownTypes.forEach(function (type) {
           row.appendChild(make("td", "", state.rows[member][map[type]]));
@@ -503,6 +574,30 @@
       table.appendChild(body);
       wrap.appendChild(table);
       card.appendChild(wrap);
+      showSuggestions();
+
+      var choices = make("fieldset", "decision");
+      choices.setAttribute("aria-label", "Decision for group " + group.number);
+      choices.appendChild(make("legend", "", "Decision"));
+      DECISIONS.forEach(function (decision) {
+        var choice = make("span", "choice");
+        var input = make("input");
+        input.type = "radio";
+        input.name = "decision-" + group.number;
+        input.id = "decision-" + group.number + "-" + (decision.value || "none");
+        input.checked = group.decision === decision.value;
+        input.addEventListener("change", function () {
+          if (!input.checked) return;
+          setDecision(group, decision.value);
+          showSuggestions();
+        });
+        var label = make("label", "", decision.label);
+        label.htmlFor = input.id;
+        choice.appendChild(input);
+        choice.appendChild(label);
+        choices.appendChild(choice);
+      });
+      card.appendChild(choices);
 
       var preview = make("details", "preview");
       preview.appendChild(make("summary", "", "Merge preview"));
@@ -524,21 +619,20 @@
   // The download is built in the browser and saved straight to the device.
   function exportGroups() {
     if (!state.result) return;
-    var rows = [["Group", "Match", "Why", "Suggested action", "Row in file"].concat(state.headers)];
+    var rows = [["Group", "Match", "Why", "Suggested action", "Row in file", "Decision"].concat(state.headers)];
     visibleGroups().forEach(function (group) {
-      var why = group.reasons
-        .map(function (reason) {
-          return reason.label + ": " + reason.value;
-        })
-        .join("; ");
+      var reasons = why(group);
+      // A group someone has decided on no longer needs the "Review first" warning.
+      var reviewFirst = group.confidence !== "strong" && group.decision === "";
       group.members.forEach(function (member) {
         rows.push(
           [
             group.number,
             group.confidence === "strong" ? "Strong match" : "Needs review",
-            why,
-            (group.confidence === "strong" ? "" : "Review first: ") + action(group, member),
+            reasons,
+            (reviewFirst ? "Review first: " : "") + action(group, member),
             member + 2,
+            decisionLabel(group),
           ].concat(
             state.rows[member],
           ),
@@ -548,14 +642,38 @@
     download(rows, "duplicate-groups.csv");
   }
 
-  // One row per group: the record a merge would produce.
+  // One row per group, so the reviewer's work can be kept. Every group is
+  // listed, whatever the filters show.
+  function exportDecisions() {
+    if (!state.result) return;
+    var rows = [["Group", "Decision", "Match", "Why", "Row to keep", "Rows in group"]];
+    state.result.groups.forEach(function (group) {
+      rows.push([
+        group.number,
+        decisionLabel(group),
+        group.confidence === "strong" ? "Strong match" : "Needs review",
+        why(group),
+        group.decision === "not" ? "" : group.keeper + 2,
+        group.members
+          .map(function (member) {
+            return member + 2;
+          })
+          .join("; "),
+      ]);
+    });
+    download(rows, "decisions.csv");
+  }
+
+  // One row per group: the record a merge would produce. Groups marked
+  // "Not a duplicate" are left out.
   function exportMerged() {
     if (!state.result) return;
     var map = mapping();
     var rows = [
-      ["Group", "Match", "Kept row", "Merged rows", "Fields filled from other rows", "Conflicting fields"].concat(state.headers),
+      ["Group", "Match", "Decision", "Kept row", "Merged rows", "Fields filled from other rows", "Conflicting fields"].concat(state.headers),
     ];
     visibleGroups().forEach(function (group) {
+      if (group.decision === "not") return;
       var result = merged(group, map);
       var filled = [];
       var conflicts = [];
@@ -567,6 +685,7 @@
         [
           group.number,
           group.confidence === "strong" ? "Strong match" : "Needs review",
+          decisionLabel(group),
           group.keeper + 2,
           group.members
             .filter(function (member) {
@@ -670,9 +789,11 @@
       renderGroups();
     });
   });
-  byId("filter").addEventListener("change", function () {
-    state.shown = PAGE;
-    renderGroups();
+  ["filter", "decision-filter"].forEach(function (id) {
+    byId(id).addEventListener("change", function () {
+      state.shown = PAGE;
+      renderGroups();
+    });
   });
   byId("more").addEventListener("click", function () {
     state.shown += PAGE;
@@ -680,4 +801,5 @@
   });
   byId("export").addEventListener("click", exportGroups);
   byId("export-merged").addEventListener("click", exportMerged);
+  byId("export-decisions").addEventListener("click", exportDecisions);
 })();
