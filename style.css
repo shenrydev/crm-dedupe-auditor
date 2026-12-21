@@ -586,6 +586,12 @@ td:first-child {
   color: var(--warn);
 }
 
+.expected-tag {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .others {
   margin: 0.25rem 0 0;
   padding: 0;
@@ -632,6 +638,44 @@ main {
 
 .help.sub {
   margin-top: 1.5rem;
+}
+
+/* The columns left out of conflicts, under the column pickers. */
+.expected {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.expected h3 {
+  font-size: 0.9rem;
+}
+
+#expected-now {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.expected details {
+  margin-top: 0.9rem;
+}
+
+.expected-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.expected-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem 1rem;
+}
+
+.expected-columns .check label {
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 input[type="file"] {

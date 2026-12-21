@@ -67,6 +67,29 @@
     return found;
   }
 
+  // The full list of columns left out of conflicts.
+  // found: the columns expectedToDiffer picked.
+  // always: columns left out whatever their values are, such as the date
+  //   column used to pick the record to keep. Positions below 0 are ignored.
+  // choices: a Map from column position to true (leave it out) or false (put
+  //   it back). What a person ticked wins over everything else.
+  // Returns the column positions, lowest first.
+  function leftOut(found, always, choices) {
+    var columns = new Set(found);
+    (always || []).forEach(function (column) {
+      if (column >= 0) columns.add(column);
+    });
+    if (choices) {
+      choices.forEach(function (out, column) {
+        if (out) columns.add(column);
+        else columns.delete(column);
+      });
+    }
+    return Array.from(columns).sort(function (a, b) {
+      return a - b;
+    });
+  }
+
   // rows: the file's rows, each an array of cells.
   // members: the row positions in one duplicate group.
   // keeper: the row position of the record to keep.
@@ -147,7 +170,7 @@
     };
   }
 
-  var api = { mergeGroup: mergeGroup, expectedToDiffer: expectedToDiffer };
+  var api = { mergeGroup: mergeGroup, expectedToDiffer: expectedToDiffer, leftOut: leftOut };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeMerge = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

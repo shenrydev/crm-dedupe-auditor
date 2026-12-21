@@ -43,6 +43,13 @@
     cross: null,
     crossShown: PAGE,
     decisions: new Map(),
+    // Columns left out of conflicts: the ones found, what the person ticked,
+    // and the list that results.
+    detected: [],
+    detectedFor: "",
+    expectedChoices: new Map(),
+    expectedBoxes: [],
+    expected: [],
   };
   var count = new Intl.NumberFormat("en-US");
 
@@ -114,6 +121,7 @@
       by.appendChild(option);
     });
     by.value = "-1";
+    buildExpected();
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
@@ -183,6 +191,7 @@
       closeNames: byId("close-names").checked && map.name >= 0,
       emailDomains: emailDomains(map),
     });
+    refreshExpected(map);
     // A group keeps its number when the list is filtered.
     state.result.groups.forEach(function (group, index) {
       group.number = index + 1;
@@ -210,6 +219,65 @@
       });
       return record;
     });
+  }
+
+  // One checkbox for each column in the file, under "Left out of conflicts".
+  function buildExpected() {
+    state.detectedFor = "";
+    state.expectedChoices = new Map();
+    state.expectedBoxes = [];
+    byId("expected-details").open = false;
+    var list = byId("expected-columns");
+    list.textContent = "";
+    state.headers.forEach(function (header, column) {
+      var box = make("div", "check");
+      var input = make("input");
+      input.type = "checkbox";
+      input.id = "expected-" + column;
+      input.addEventListener("change", function () {
+        state.expectedChoices.set(column, input.checked);
+        refreshExpected(mapping());
+        if (state.result) renderGroups();
+      });
+      var label = make("label", "", header);
+      label.htmlFor = input.id;
+      box.appendChild(input);
+      box.appendChild(label);
+      list.appendChild(box);
+      state.expectedBoxes.push(input);
+    });
+  }
+
+  // Works out which columns are left out of conflicts: those that are
+  // different on nearly every record, and the date column when it is used to
+  // pick the record to keep. The columns matched on are never picked, because
+  // a conflict in a name or an email is the kind worth seeing. What the
+  // person ticked wins.
+  function refreshExpected(map) {
+    var skip = [];
+    TYPES.forEach(function (type) {
+      if (map[type] >= 0) skip.push(map[type]);
+    });
+    if (state.detectedFor !== "at " + skip.join(",")) {
+      state.detected = window.DedupeMerge.expectedToDiffer(state.rows, state.headers.length, { skip: skip });
+      state.detectedFor = "at " + skip.join(",");
+    }
+    var always = [];
+    if (byId("keep-rule").value !== "complete") always.push(Number(byId("keep-date").value));
+    state.expected = window.DedupeMerge.leftOut(state.detected, always, state.expectedChoices);
+    state.expectedBoxes.forEach(function (input, column) {
+      input.checked = state.expected.indexOf(column) !== -1;
+    });
+    byId("expected-now").textContent =
+      state.expected.length === 0
+        ? "No columns are left out now."
+        : "Left out now: " +
+          state.expected
+            .map(function (column) {
+              return state.headers[column];
+            })
+            .join(", ") +
+          ".";
   }
 
   function emailDomains(map) {
@@ -455,7 +523,7 @@
 
   // The single record a merge of this group would produce.
   function merged(group, map) {
-    return window.DedupeMerge.mergeGroup(state.rows, group.members, group.keeper, map);
+    return window.DedupeMerge.mergeGroup(state.rows, group.members, group.keeper, map, { ignore: state.expected });
   }
 
   function plural(number, one, many) {
@@ -472,7 +540,10 @@
         "help",
         "Merging " + plural(group.members.length, "record", "records") + " into row " + (group.keeper + 2) + ". " +
           plural(result.filled, "field", "fields") + " filled from other rows. " +
-          plural(result.conflicts, "conflict", "conflicts") + ". In a conflict the kept record's value wins.",
+          plural(result.conflicts, "conflict", "conflicts") + ". In a conflict the kept record's value wins." +
+          (result.expected > 0
+            ? " " + plural(result.expected, "field differs", "fields differ") + " as expected and " + (result.expected === 1 ? "is" : "are") + " not counted."
+            : ""),
       ),
     );
     var wrap = make("div", "table-wrap");
@@ -494,8 +565,8 @@
       else source.textContent = field.source === "keeper" ? "Row " + (field.from + 2) + " (kept)" : "Empty in every row";
       row.appendChild(source);
       var conflict = make("td");
-      if (field.conflict) {
-        conflict.appendChild(make("span", "conflict", "Conflict"));
+      if (field.conflict || field.expected) {
+        conflict.appendChild(field.conflict ? make("span", "conflict", "Conflict") : make("span", "expected-tag", "Expected to differ"));
         var others = make("ul", "others");
         field.others.slice(0, MAX_OTHERS).forEach(function (other) {
           others.appendChild(make("li", "", "Row " + (other.row + 2) + ": " + other.value));
@@ -858,6 +929,7 @@
     byId(id).addEventListener("change", function () {
       if (!state.result) return;
       chooseKeepers();
+      refreshExpected(mapping());
       renderGroups();
     });
   });

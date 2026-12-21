@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { mergeGroup, expectedToDiffer } = require("../merge.js");
+const { mergeGroup, expectedToDiffer, leftOut } = require("../merge.js");
 
 const none = { name: -1, website: -1, email: -1, phone: -1 };
 
@@ -152,6 +152,16 @@ test("a small file, or a column with too few real values, is never judged", () =
   assert.equal(expectedToDiffer(manyRows(), 5).indexOf(3), -1);
   assert.deepEqual(expectedToDiffer([], 3), []);
   assert.deepEqual(expectedToDiffer(manyRows(), 0), []);
+});
+
+test("the date column is always left out, and what a person ticks wins", () => {
+  assert.deepEqual(leftOut([0, 4], [2], new Map()), [0, 2, 4]);
+  assert.deepEqual(leftOut([4, 0], [-1]), [0, 4]);
+  assert.deepEqual(leftOut([0, 4], [0, 2, 2], null), [0, 2, 4]);
+  // Put the date column back, and add the owner column.
+  assert.deepEqual(leftOut([0, 4], [2], new Map([[2, false], [7, true]])), [0, 4, 7]);
+  assert.deepEqual(leftOut([0], [], new Map([[0, false]])), []);
+  assert.deepEqual(leftOut([], [], new Map([[3, true], [1, true]])), [1, 3]);
 });
 
 test("a column expected to differ is listed but is not a conflict", () => {

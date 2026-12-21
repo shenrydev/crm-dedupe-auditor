@@ -146,6 +146,23 @@
             <select id="keep-date"></select>
           </div>
         </div>
+        <div class="expected">
+          <h3 id="expected-title">Left out of conflicts</h3>
+          <p class="help">
+            A column that is different on nearly every record, such as a record ID, would show
+            as a conflict in every group and bury the real ones. So would the date column used to
+            pick the record to keep. These columns are left out of the conflict counts. The merge
+            preview still shows them, marked "Expected to differ".
+          </p>
+          <p id="expected-now" class="help" role="status"></p>
+          <details id="expected-details">
+            <summary>Change the columns left out</summary>
+            <fieldset class="expected-list" aria-labelledby="expected-title">
+              <p class="help">Tick a column to leave it out of conflicts. Untick one to put it back.</p>
+              <div id="expected-columns" class="expected-columns"></div>
+            </fieldset>
+          </details>
+        </div>
         <p id="mapping-error" class="error" role="alert" hidden></p>
       </section>
 
@@ -256,7 +273,8 @@
         <div id="review-help">
           <p class="help">
             Open "Merge preview" in a group to see the one record a merge would produce. Empty
-            cells in the record to keep are filled from the other rows. "Download merged records"
+            cells in the record to keep are filled from the other rows. Columns listed under "Left
+            out of conflicts" in step 2 are never counted as conflicts. "Download merged records"
             saves one row for each group shown, and leaves out groups marked "Not a duplicate".
           </p>
           <p class="help">
