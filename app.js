@@ -1,5 +1,6 @@
 // Reads the chosen file, runs the matching in match.js, and shows the groups.
 // The file is read with the browser's own file reader. It is never sent anywhere.
+// An .xlsx workbook is unpacked by xlsx.js, in this page, the same way.
 (function () {
   "use strict";
 
@@ -34,6 +35,11 @@
   // keyed by the rows in a group, so a group that comes out the same after a
   // setting changes keeps its decision.
   var state = {
+    // Counts the files and sheets asked for, so a slow read that is no longer
+    // wanted is dropped when it finishes.
+    loads: 0,
+    // The bytes of the workbook on screen, kept so another sheet can be read.
+    workbook: null,
     fileName: "",
     headers: [],
     rows: [],
@@ -70,14 +76,76 @@
     node.hidden = !message;
   }
 
+  function fileFailed(message) {
+    showError("file-error", message);
+    byId("mapping").hidden = true;
+    byId("results").hidden = true;
+    byId("file-status").textContent = "";
+  }
+
   // Step 1: a file arrives, from the picker, a drop, or the sample button.
-  function loadText(text, fileName) {
-    var parsed = window.DedupeCsv.parse(text, { maxRows: MAX_ROWS });
+  function loadText(text, fileName, isSample) {
+    state.loads++;
+    state.workbook = null;
+    byId("sheet-field").hidden = true;
+    loadTable(window.DedupeCsv.parse(text, { maxRows: MAX_ROWS }), fileName, isSample);
+  }
+
+  // CSV text in whatever encoding its first bytes announce. UTF-8 otherwise.
+  function decodeText(bytes) {
+    var encoding = "utf-8";
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
+    else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
+    return new TextDecoder(encoding).decode(bytes);
+  }
+
+  // Reads one sheet of the workbook that was chosen. The workbook is unpacked
+  // here, in the page. Reading takes a moment and gives way to the page as it
+  // goes, so the answer arrives later.
+  function readSheet(sheetIndex) {
+    var book = state.workbook;
+    var load = ++state.loads;
+    var status = byId("file-status");
+    var said = Date.now();
+    status.textContent = "Reading " + book.name + "...";
+    window.DedupeXlsx.read(book.bytes, {
+      sheetIndex: sheetIndex,
+      maxRows: MAX_ROWS,
+      progress: function (rows) {
+        // Said about once a second, so a screen reader is not flooded.
+        if (load !== state.loads || rows === 0 || Date.now() - said < 1000) return;
+        said = Date.now();
+        status.textContent = "Reading " + book.name + ": " + count.format(rows) + " rows so far...";
+      },
+    })
+      .then(function (result) {
+        if (load !== state.loads) return;
+        if (!result.ok) {
+          fileFailed(result.message);
+          return;
+        }
+        var several = result.sheets.length > 1;
+        var picker = byId("sheet");
+        picker.textContent = "";
+        result.sheets.forEach(function (name, index) {
+          var option = make("option", "", name);
+          option.value = String(index);
+          picker.appendChild(option);
+        });
+        picker.value = String(result.sheetIndex);
+        byId("sheet-field").hidden = !several;
+        var table = window.DedupeCsv.fromRows(result.rows, result.truncated);
+        if (!table.ok && several) table.message = 'The sheet "' + result.sheet + '" is empty or has no records under its header row. Pick another sheet.';
+        loadTable(table, book.name + (several ? ', sheet "' + result.sheet + '"' : ""), false);
+      })
+      .catch(function () {
+        if (load === state.loads) fileFailed("That file could not be read.");
+      });
+  }
+
+  function loadTable(parsed, fileName, isSample) {
     if (!parsed.ok) {
-      showError("file-error", parsed.message);
-      byId("mapping").hidden = true;
-      byId("results").hidden = true;
-      byId("file-status").textContent = "";
+      fileFailed(parsed.message);
       return;
     }
     showError("file-error", "");
@@ -128,7 +196,7 @@
     byId("decision-filter").value = "any";
     byId("mapping").hidden = false;
     byId("cross").hidden = false;
-    byId("cross-sample").hidden = !(window.DedupeSample && text === window.DedupeSample.text);
+    byId("cross-sample").hidden = !isSample;
     run(true);
   }
 
@@ -138,16 +206,31 @@
       showError("file-error", "That file is over 50 MB. Export fewer columns or split it, then try again.");
       return;
     }
+    var load = ++state.loads;
     byId("file-status").textContent = "Reading " + file.name + "...";
     var reader = new FileReader();
     reader.onload = function () {
-      loadText(String(reader.result), file.name);
+      if (load !== state.loads) return;
+      var bytes = new Uint8Array(reader.result);
+      var xlsx = window.DedupeXlsx;
+      byId("sheet-field").hidden = true;
+      state.workbook = null;
+      if (xlsx && xlsx.looksLikeXlsx(bytes)) {
+        state.workbook = { bytes: bytes, name: file.name };
+        readSheet(0);
+      } else if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+        fileFailed("This browser cannot unpack .xlsx files. Use a current browser, or save the sheet as CSV.");
+      } else if (xlsx && xlsx.looksLikeOldExcel(bytes)) {
+        fileFailed("That looks like an old .xls file or a password protected workbook. Save it as .xlsx or CSV and try again.");
+      } else loadText(decodeText(bytes), file.name, false);
     };
     reader.onerror = function () {
+      if (load !== state.loads) return;
       showError("file-error", "That file could not be read.");
       byId("file-status").textContent = "";
     };
-    reader.readAsText(file);
+    // The bytes stay in this page. Nothing here can send them anywhere.
+    reader.readAsArrayBuffer(file);
   }
 
   // Which column holds what, guessed from the header row.
@@ -868,8 +951,11 @@
     });
   });
 
+  byId("sheet").addEventListener("change", function () {
+    if (state.workbook) readSheet(Number(byId("sheet").value));
+  });
   byId("sample").addEventListener("click", function () {
-    loadText(window.DedupeSample.text, window.DedupeSample.name);
+    loadText(window.DedupeSample.text, window.DedupeSample.name, true);
   });
   TYPES.forEach(function (type) {
     byId("col-" + type).addEventListener("change", function () {

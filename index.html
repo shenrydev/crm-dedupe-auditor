@@ -28,8 +28,8 @@
         <p class="eyebrow">Open source GTM tool</p>
         <h1>CRM Dedupe Auditor</h1>
         <p class="lede">
-          Find the duplicate accounts and contacts hiding in your CRM. Export a CSV, drop it here,
-          and see which records are the same company or person entered more than once.
+          Find the duplicate accounts and contacts hiding in your CRM. Export a CSV or .xlsx file,
+          drop it here, and see which records are the same company or person entered more than once.
         </p>
         <p class="privacy">
           <span class="dot" aria-hidden="true"></span>
@@ -40,15 +40,25 @@
       <section class="panel" aria-labelledby="step-file">
         <h2 id="step-file">1. Choose a file</h2>
         <label id="drop" class="drop" for="file">
-          <span class="drop-title">Drop a CSV export here, or click to choose one</span>
+          <span class="drop-title">Drop a CSV or .xlsx export here, or click to choose one</span>
           <span class="help">Accounts, contacts, or leads. Up to 50 MB and 200,000 records.</span>
         </label>
-        <input id="file" class="offscreen" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
+        <input
+          id="file"
+          class="offscreen"
+          type="file"
+          accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        />
         <div class="actions">
           <button type="button" id="sample" class="button">Try it with sample data</button>
           <span id="file-status" class="help" role="status"></span>
         </div>
         <p id="file-error" class="error" role="alert" hidden></p>
+        <div class="field" id="sheet-field" hidden>
+          <label for="sheet">Sheet</label>
+          <select id="sheet"></select>
+          <p class="help">This workbook has more than one sheet. Pick the one that holds your records.</p>
+        </div>
       </section>
 
       <section id="mapping" class="panel" aria-labelledby="step-columns" hidden>
@@ -362,6 +372,7 @@
     </main>
 
     <script src="csv.js"></script>
+    <script src="xlsx.js"></script>
     <script src="match.js"></script>
     <script src="health.js"></script>
     <script src="merge.js"></script>
