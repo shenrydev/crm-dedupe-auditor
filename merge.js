@@ -15,6 +15,9 @@
     phone: match.normalizePhone,
     firstName: match.normalizePersonName,
     lastName: match.normalizePersonName,
+    address: match.normalizeAddress,
+    city: match.normalizePersonName,
+    postal: match.normalizePostal,
   };
 
   function text(value) {
@@ -29,26 +32,66 @@
     return cleaned !== "" ? "clean:" + cleaned : "plain:" + value.toLowerCase().replace(/\s+/g, " ");
   }
 
+  // Finds the columns that are expected to differ between duplicates: a record
+  // ID, a created date, anything where nearly every value in the file is its
+  // own. Listing those as conflicts in every group would bury the real ones.
+  //
+  // rows: the file's rows, each an array of cells. columnCount: how many columns.
+  // options.minRecords: a column needs this many real values before it is
+  //   judged. Default 20. A small file says too little.
+  // options.share: the share of real values that must be distinct. Default 0.95.
+  // options.skip: column positions that are never picked, such as the columns
+  //   matched on. A conflict in a name or an email is the kind worth seeing.
+  // Blank cells and placeholders are not counted. Capitals and extra spaces
+  // are ignored. Returns the column positions, lowest first.
+  function expectedToDiffer(rows, columnCount, options) {
+    var minRecords = (options && options.minRecords) || 20;
+    var share = (options && options.share) || 0.95;
+    var skip = new Set((options && options.skip) || []);
+    var found = [];
+    if (rows.length < minRecords) return found;
+    // Once this many repeats are seen, the column cannot reach the share.
+    var maxRepeats = Math.floor(rows.length * (1 - share));
+    for (var column = 0; column < columnCount; column++) {
+      if (skip.has(column)) continue;
+      var seen = new Set();
+      var real = 0;
+      for (var i = 0; i < rows.length && real - seen.size <= maxRepeats; i++) {
+        var value = text(rows[i][column]);
+        if (match.isPlaceholder(value)) continue;
+        real++;
+        seen.add(value.toLowerCase().replace(/\s+/g, " "));
+      }
+      if (real >= minRecords && seen.size >= real * share) found.push(column);
+    }
+    return found;
+  }
+
   // rows: the file's rows, each an array of cells.
   // members: the row positions in one duplicate group.
   // keeper: the row position of the record to keep.
   // mapping: { name, website, email, phone, ... } column positions, or -1 for
   //   unused. Values in these columns are compared after cleaning.
+  // options.ignore: column positions that are expected to differ, such as a
+  //   record ID. A difference there is never a conflict. It is still listed.
   //
   // The merged record starts as the keeper. Each cell that is empty or a
   // placeholder is filled from the first other record, in file order, that has
   // a real value. Where another record holds a different real value, the field
   // is a conflict and the merged record keeps the value it already has.
   //
-  // Returns { keeper, values, fields, filled, conflicts }.
+  // Returns { keeper, values, fields, filled, conflicts, expected }.
   //   values: the merged cells, one per column.
   //   fields: one entry per column:
-  //     { value, source, from, conflict, others }
+  //     { value, source, from, conflict, expected, others }
   //     source: "keeper", "filled" (taken from another row), or "empty".
   //     from: the row position the value came from, or -1 when empty.
   //     others: [{ row, value }] the different values, one entry per value.
-  //   filled and conflicts: how many fields were filled or are in conflict.
-  function mergeGroup(rows, members, keeper, mapping) {
+  //     expected: true when the values differ in a column that is expected to.
+  //   filled, conflicts and expected: how many fields were filled, are in
+  //   conflict, or differ as expected.
+  function mergeGroup(rows, members, keeper, mapping, options) {
+    var ignore = new Set((options && options.ignore) || []);
     var kindByColumn = {};
     Object.keys(mapping || {}).forEach(function (kind) {
       if (mapping[kind] >= 0) kindByColumn[mapping[kind]] = kind;
@@ -56,9 +99,10 @@
 
     var filled = 0;
     var conflicts = 0;
+    var expected = 0;
     var fields = rows[keeper].map(function (cell, column) {
       var kind = kindByColumn[column] || "";
-      var field = { value: cell, source: "keeper", from: keeper, conflict: false, others: [] };
+      var field = { value: cell, source: "keeper", from: keeper, conflict: false, expected: false, others: [] };
       var seen = new Set();
       var kept = text(cell);
       if (match.isPlaceholder(kept)) {
@@ -83,9 +127,11 @@
         field.others.push({ row: member, value: value });
       });
 
-      field.conflict = field.others.length > 0;
+      field.expected = field.others.length > 0 && ignore.has(column);
+      field.conflict = field.others.length > 0 && !field.expected;
       if (field.source === "filled") filled++;
       if (field.conflict) conflicts++;
+      if (field.expected) expected++;
       return field;
     });
 
@@ -97,10 +143,11 @@
       fields: fields,
       filled: filled,
       conflicts: conflicts,
+      expected: expected,
     };
   }
 
-  var api = { mergeGroup: mergeGroup };
+  var api = { mergeGroup: mergeGroup, expectedToDiffer: expectedToDiffer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeMerge = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
