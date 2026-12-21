@@ -90,3 +90,12 @@ test("signed numbers and phone numbers are saved as they were typed", () => {
     assert.equal(serialize([[bad]])[0], "'");
   }
 });
+
+test("rows from a spreadsheet become a table the same way CSV rows do", () => {
+  const { fromRows } = require("../csv.js");
+  const table = fromRows([["Name", "", "Name"], ["Acme", "x"], ["Bolt", "y", "z", "past the header"]], false);
+  assert.deepEqual(table, { ok: true, headers: ["Name", "Column 2", "Name (2)"], rows: [["Acme", "x", ""], ["Bolt", "y", "z"]], truncated: false });
+  assert.equal(fromRows([], false).message, "That file is empty.");
+  assert.equal(fromRows([["Name"]], false).message, "That file has a header row but no records.");
+  assert.equal(fromRows([["Name"], ["Acme"]], true).truncated, true);
+});
