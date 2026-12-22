@@ -1362,6 +1362,12 @@
   });
   // The record ID is not matched on. It changes the group keys and nothing else.
   byId("col-id").addEventListener("change", function () {
+    // A large file may still be comparing in the background with the earlier
+    // choice. Start it again, so the group keys follow the column chosen now.
+    if (!state.result && workerBusy) {
+      run(false);
+      return;
+    }
     if (!state.result) return;
     assignKeys();
     refreshRules();
