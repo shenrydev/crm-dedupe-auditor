@@ -181,6 +181,24 @@
             </fieldset>
           </details>
         </div>
+        <div class="expected">
+          <h3 id="rules-title">Keep rules</h3>
+          <p class="help">
+            In a merge, every column keeps the kept record's value unless you pick another rule
+            for it. A rule chooses one value across the whole group: the longest, the one from the
+            newest or oldest record by the date column, the one most records agree on, or the
+            first one filled in. When a rule finds a tie between different values, the kept
+            record's value stays and the conflict is still shown. The Record ID column never takes
+            a rule.
+          </p>
+          <p id="rules-now" class="help" role="status"></p>
+          <details id="rules-details">
+            <summary>Choose a keep rule for a column</summary>
+            <fieldset class="expected-list" aria-labelledby="rules-title">
+              <div id="rules-columns" class="rules-columns"></div>
+            </fieldset>
+          </details>
+        </div>
         <p id="busy" class="help" role="status"></p>
         <p id="mapping-error" class="error" role="alert" hidden></p>
       </section>
@@ -285,16 +303,21 @@
           </div>
           <button type="button" id="export" class="button">Download groups as CSV</button>
           <button type="button" id="export-merged" class="button">Download merged records</button>
+          <button type="button" id="export-map" class="button" aria-describedby="map-note" disabled>Download merge map</button>
           <button type="button" id="export-decisions" class="button">Download decisions</button>
           <button type="button" id="print" class="button">Print summary</button>
         </div>
+        <p id="map-note" class="help" role="status"></p>
 
         <div id="review-help">
           <p class="help">
             Open "Merge preview" in a group to see the one record a merge would produce. Empty
             cells in the record to keep are filled from the other rows. Columns listed under "Left
-            out of conflicts" in step 2 are never counted as conflicts. "Download merged records"
-            saves one row for each group shown, and leaves out groups marked "Not a duplicate".
+            out of conflicts" in step 2 are never counted as conflicts. A column with a keep rule
+            in step 2 takes the value the rule chooses. "Download merged records" saves one row
+            for each group shown, with the keep rules applied. "Download merge map" saves the
+            record ID to keep and the record ID to merge away, one row per record, for a bulk
+            merge in your CRM. Both leave out groups marked "Not a duplicate".
           </p>
           <p class="help">
             Mark each group "Merge" or "Not a duplicate" as you review it. Decisions are held in

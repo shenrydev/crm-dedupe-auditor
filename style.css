@@ -191,6 +191,12 @@ h2:focus {
   border-color: var(--accent);
 }
 
+.button:disabled {
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .button:focus-visible,
 select:focus-visible,
 a:focus-visible {
@@ -675,6 +681,22 @@ main {
   gap: 0.5rem 1rem;
 }
 
+.rules-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.rules-columns label {
+  overflow-wrap: anywhere;
+}
+
+#rules-now {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .expected-columns .check label {
   font-weight: 400;
   overflow-wrap: anywhere;
@@ -753,6 +775,7 @@ input[type="file"]:focus-visible {
   #breakdown > .help,
   #review-help .help:not(#decision-counts),
   #review-help .error,
+  #map-note,
   #decisions-field {
     display: none;
   }

@@ -58,6 +58,9 @@
     expectedChoices: new Map(),
     expectedBoxes: [],
     expected: [],
+    // Keep rules: what was picked for each column, and the pickers.
+    rules: new Map(),
+    ruleSelects: [],
   };
   var count = new Intl.NumberFormat("en-US");
 
@@ -207,6 +210,7 @@
     byId("decisions-status").textContent = "";
     showError("decisions-error", "");
     buildExpected();
+    buildRules();
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
@@ -548,6 +552,95 @@
     });
   }
 
+  // One picker for each column in the file, under "Keep rules".
+  function buildRules() {
+    state.rules = new Map();
+    state.ruleSelects = [];
+    byId("rules-details").open = false;
+    var list = byId("rules-columns");
+    list.textContent = "";
+    state.headers.forEach(function (header, column) {
+      var field = make("div", "field");
+      var select = make("select");
+      select.id = "rule-" + column;
+      window.DedupeMerge.KEEP_RULES.forEach(function (rule) {
+        var option = make("option", "", rule.label);
+        option.value = rule.value;
+        select.appendChild(option);
+      });
+      select.addEventListener("change", function () {
+        state.rules.set(column, select.value);
+        refreshRules();
+        if (state.result) renderGroups();
+      });
+      var label = make("label", "", header);
+      label.htmlFor = select.id;
+      field.appendChild(label);
+      field.appendChild(select);
+      list.appendChild(field);
+      state.ruleSelects.push(select);
+    });
+  }
+
+  // The rules in use: a column on "kept record's value" has none, and the
+  // record ID column never takes one.
+  function keepRules() {
+    return window.DedupeMerge.activeRules(state.rules, Number(byId("col-id").value));
+  }
+
+  function usesDates(rules) {
+    return Array.from(rules.values()).some(function (rule) {
+      return rule === "newest" || rule === "oldest";
+    });
+  }
+
+  // Says which rules are set, and shows the date column picker when the
+  // record to keep or a rule goes by date.
+  function refreshRules() {
+    var idColumn = Number(byId("col-id").value);
+    state.ruleSelects.forEach(function (select, column) {
+      select.disabled = column === idColumn;
+      if (select.disabled) {
+        state.rules.delete(column);
+        select.value = "kept";
+      }
+    });
+    var rules = keepRules();
+    var dated = usesDates(rules);
+    byId("keep-date-field").hidden = byId("keep-rule").value === "complete" && !dated;
+    var labels = {};
+    window.DedupeMerge.KEEP_RULES.forEach(function (rule) {
+      labels[rule.value] = rule.label.toLowerCase();
+    });
+    var set = [];
+    rules.forEach(function (rule, column) {
+      set.push({ column: column, text: state.headers[column] + ": " + labels[rule] });
+    });
+    set.sort(function (a, b) {
+      return a.column - b.column;
+    });
+    byId("rules-now").textContent =
+      set.length === 0
+        ? "No keep rules are set. Every column keeps the kept record's value."
+        : "Keep rules now: " +
+          set
+            .map(function (entry) {
+              return entry.text;
+            })
+            .join("; ") +
+          "." +
+          (dated ? " Newest and oldest go by the date column: " + byId("keep-date").selectedOptions[0].textContent + "." : "");
+  }
+
+  // The merge map pairs records by ID, so it needs the record ID column.
+  function refreshMapNote() {
+    var has = Number(byId("col-id").value) >= 0;
+    byId("export-map").disabled = !has;
+    byId("map-note").textContent = has
+      ? "The merge map lists one row for each record to merge away, by record ID, for the groups shown."
+      : "The merge map needs a Record ID column. Choose one in step 2.";
+  }
+
   // Works out which columns are left out of conflicts: those that are
   // different on nearly every record, and the date column when it is used to
   // pick the record to keep. The columns matched on are never picked, because
@@ -736,7 +829,7 @@
   // Marks one record in each group as the one to keep.
   function chooseKeepers() {
     var rule = byId("keep-rule").value;
-    byId("keep-date-field").hidden = rule === "complete";
+    refreshRules();
     var keepers = window.DedupeMatch.chooseKeepers(state.result.groups, state.rows, {
       rule: rule,
       dateColumn: Number(byId("keep-date").value),
@@ -859,7 +952,17 @@
 
   // The single record a merge of this group would produce.
   function merged(group, map) {
-    return window.DedupeMerge.mergeGroup(state.rows, group.members, group.keeper, map, { ignore: state.expected });
+    return window.DedupeMerge.mergeGroup(state.rows, group.members, group.keeper, map, {
+      ignore: state.expected,
+      prefer: keepRules(),
+      dateColumn: Number(byId("keep-date").value),
+    });
+  }
+
+  function ruleLabel(value) {
+    return window.DedupeMerge.KEEP_RULES.filter(function (rule) {
+      return rule.value === value;
+    })[0].label.toLowerCase();
   }
 
   function plural(number, one, many) {
@@ -877,6 +980,7 @@
         "Merging " + plural(group.members.length, "record", "records") + " into row " + (group.keeper + 2) + ". " +
           plural(result.filled, "field", "fields") + " filled from other rows. " +
           plural(result.conflicts, "conflict", "conflicts") + ". In a conflict the kept record's value wins." +
+          (result.settled > 0 ? " " + plural(result.settled, "field", "fields") + " chosen by a keep rule." : "") +
           (result.expected > 0
             ? " " + plural(result.expected, "field differs", "fields differ") + " as expected and " + (result.expected === 1 ? "is" : "are") + " not counted."
             : ""),
@@ -898,12 +1002,18 @@
       row.appendChild(make("td", "", field.value));
       var source = make("td");
       if (field.source === "filled") source.appendChild(make("span", "filled", "Filled from row " + (field.from + 2)));
+      else if (field.source === "rule") source.appendChild(make("span", "filled", "Row " + (field.from + 2) + ", by keep rule"));
       else source.textContent = field.source === "keeper" ? "Row " + (field.from + 2) + " (kept)" : "Empty in every row";
       row.appendChild(source);
       var conflict = make("td");
-      if (field.conflict || field.expected) {
-        conflict.appendChild(field.conflict ? make("span", "conflict", "Conflict") : make("span", "expected-tag", "Expected to differ"));
+      if (field.conflict || field.expected || (field.settled && field.others.length > 0)) {
+        conflict.appendChild(
+          field.conflict
+            ? make("span", "conflict", "Conflict")
+            : make("span", "expected-tag", field.settled ? "Settled by keep rule: " + ruleLabel(field.rule) : "Expected to differ"),
+        );
         var others = make("ul", "others");
+        if (field.conflict && field.rule) others.appendChild(make("li", "", "The keep rule (" + ruleLabel(field.rule) + ") found a tie or nothing to go by, so the kept value stays."));
         field.others.slice(0, MAX_OTHERS).forEach(function (other) {
           others.appendChild(make("li", "", "Row " + (other.row + 2) + ": " + other.value));
         });
@@ -973,6 +1083,8 @@
     });
 
     byId("group-tools").hidden = stats.groups === 0;
+    byId("map-note").hidden = stats.groups === 0;
+    refreshMapNote();
     byId("review-help").hidden = stats.groups === 0;
     renderDecisionCounts();
     byId("none").hidden = stats.groups !== 0;
@@ -1145,16 +1257,21 @@
     if (!state.result) return;
     var map = mapping();
     var rows = [
-      ["Group", "Match", "Decision", "Kept row", "Merged rows", "Fields filled from other rows", "Conflicting fields"].concat(state.headers),
+      ["Group", "Match", "Decision", "Kept row", "Merged rows", "Fields filled from other rows", "Conflicting fields", "Fields chosen by a keep rule"].concat(
+        state.headers,
+      ),
     ];
     visibleGroups().forEach(function (group) {
       if (group.decision === "not") return;
       var result = merged(group, map);
       var filled = [];
       var conflicts = [];
+      var chosen = [];
       result.fields.forEach(function (field, column) {
         if (field.source === "filled") filled.push(state.headers[column] + " (row " + (field.from + 2) + ")");
         if (field.conflict) conflicts.push(state.headers[column]);
+        // Only where the rule changed the value or had different values to choose between.
+        if (field.settled && (field.source === "rule" || field.others.length > 0)) chosen.push(state.headers[column] + " (" + ruleLabel(field.rule) + ", row " + (field.from + 2) + ")");
       });
       rows.push(
         [
@@ -1172,10 +1289,36 @@
             .join("; "),
           filled.join("; "),
           conflicts.join("; "),
+          chosen.join("; "),
         ].concat(result.values),
       );
     });
     download(rows, "merged-records.csv");
+  }
+
+  // One row per record to merge away: the ID of the record that stays and the
+  // ID of the one merged into it, in the columns the command line tool writes.
+  // Groups marked "Not a duplicate" are left out.
+  function exportMap() {
+    var idColumn = Number(byId("col-id").value);
+    if (!state.result || idColumn < 0) return;
+    var groups = visibleGroups().filter(function (group) {
+      return group.decision !== "not";
+    });
+    var map = window.DedupeMerge.mergeMap(groups, state.rows, idColumn);
+    var parts = [];
+    if (map.emptyId > 0) parts.push(plural(map.emptyId, "merge", "merges") + " where a record has no ID");
+    if (map.sharedId > 0) parts.push(plural(map.sharedId, "group", "groups") + " where an ID is on more than one row");
+    var leftOut = parts.length === 0 ? "" : " Left out: " + parts.join(", ") + ". A merge by ID is not safe for those.";
+    if (map.pairs === 0) {
+      byId("map-note").textContent = "There is nothing to put in a merge map for the groups shown." + leftOut;
+      return;
+    }
+    download(map.table, "merge-map.csv");
+    byId("map-note").textContent =
+      "Merge map saved: " + plural(map.pairs, "row", "rows") + ", one for each record to merge away." +
+      (map.reviewPairs > 0 ? " " + count.format(map.reviewPairs) + " of them " + (map.reviewPairs === 1 ? "is" : "are") + " in a group that needs review." : "") +
+      leftOut;
   }
 
   byId("file").addEventListener("change", function (event) {
@@ -1221,6 +1364,8 @@
   byId("col-id").addEventListener("change", function () {
     if (!state.result) return;
     assignKeys();
+    refreshRules();
+    refreshMapNote();
     refreshExpected(mapping());
     renderGroups();
   });
@@ -1311,5 +1456,6 @@
   });
   byId("export").addEventListener("click", exportGroups);
   byId("export-merged").addEventListener("click", exportMerged);
+  byId("export-map").addEventListener("click", exportMap);
   byId("export-decisions").addEventListener("click", exportDecisions);
 })();
