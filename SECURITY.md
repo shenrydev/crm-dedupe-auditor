@@ -6,11 +6,12 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 - The file is read by your browser, on your device. It is never uploaded. The same is true of a second list you check against it, and of a decisions file you load back.
 - An .xlsx workbook is unpacked in the page, in memory, by `xlsx.js`. No part of it is written anywhere or sent anywhere.
+- A large file is read and compared by `worker.js`, the page's own background worker. It runs in the same tab, on your device, and is the only thing the page ever hands your records to.
 - There is no server, no database, no login, no cookies, and no analytics.
 - The page has no third-party scripts, fonts, or images.
 - A content security policy in `index.html` sets `default-src 'none'`. The browser itself refuses any network request the page tries to make, including to this project's author.
 - Nothing is saved, on a server or in your browser. Reload the page and the file is gone from it.
-- Review decisions are held in the page's memory only. Reload the page and they are gone too. To keep them, download them as a CSV.
+- Review decisions and keep rules are held in the page's memory only. Reload the page and they are gone too. To keep your decisions, download them as a CSV.
 - The download is built in your browser and saved straight to your device.
 - The tool is read only. It has no connection to your CRM and cannot change it.
 
@@ -18,7 +19,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
 2. Load a file. No requests appear.
-3. Read the source. It is eleven small files: `index.html`, `guard.js`, `csv.js`, `xlsx.js`, `match.js`, `keys.js`, `health.js`, `merge.js`, `breakdown.js`, `sample.js`, `app.js`.
+3. Read the source. It is twelve small files: `index.html`, `guard.js`, `csv.js`, `xlsx.js`, `match.js`, `keys.js`, `health.js`, `merge.js`, `breakdown.js`, `sample.js`, `app.js`, `worker.js`.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. It works the same.
 
@@ -28,10 +29,11 @@ You can also download the repo, turn off your internet connection, and open `ind
 |---|---|
 | Your records being sent somewhere | The content security policy blocks every outbound request. There is no code that makes one. |
 | A CSV cell that contains script or HTML | The page never builds HTML from text. Cells are shown as plain text. Trusted Types is enforced, so browsers that support it refuse to let any script do otherwise. The policy has one named rule, and it can only ever load `worker.js`, the page's own background worker. |
-| A CSV cell that contains a spreadsheet formula | In every download, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text. A plain signed number such as `-40` and a phone number such as `+1 555 010 0199` are left as typed, because they hold nothing a spreadsheet could run. The `'` means a spreadsheet shows the cell as text and does not run it. |
+| A CSV cell that contains a spreadsheet formula | In every download, the merge map and its record IDs included, any cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text. A plain signed number such as `-40` and a phone number such as `+1 555 010 0199` are left as typed, because they hold nothing a spreadsheet could run. The `'` means a spreadsheet shows the cell as text and does not run it. |
 | Running text as code | The policy blocks `eval` and similar. Inline scripts and inline styles are blocked too. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
-| A huge or broken file freezing the page | Files over 50 MB are refused. Only the first 200,000 records are read. Files that are neither text nor an .xlsx workbook are refused. Files of 20,000 records or more are compared in a background worker, which receives the records and returns the groups and has no network, storage or file access of its own. |
+| A huge or broken file freezing the page | Files over 50 MB are refused. Only the first 200,000 records are read. Files that are neither text nor an .xlsx workbook are refused. A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there. If the worker cannot start or fails, the page does the same work itself, under the same limits. |
+| The background worker doing more than its job | `worker.js` loads three of the page's own files, `csv.js`, `match.js` and `keys.js`, and nothing else. The page sends it one of three fixed messages: the text of a large CSV file, the column choices for a file it has read, or the records to compare. It answers with rows, groups and group keys. It keeps the rows of the one file it read last, in memory, until the page closes it. It has no network, storage or file access, and review decisions and keep rules are never sent to it. |
 | An .xlsx workbook built to attack the reader | An .xlsx file is a zip of XML files, and both layers can be abused. The reader in `xlsx.js` takes bytes and returns rows, and can do nothing else. A small file that unpacks to a huge one: the unpacked bytes are counted as they come out, each part is stopped the moment it passes the size it claimed, and the whole workbook is refused past 400 MB. Entity expansion and outside entities: any part holding a `DOCTYPE` or `ENTITY` declaration is refused, and only the five standard XML entities are decoded. Names inside the zip: they are compared as text and never used as a path or an address, so `../` leads nowhere. Zip64, split, and encrypted archives, a name that appears twice, more than 2,000 entries, and more than 50 million cells are all refused. Formulas are not calculated and macros are never touched. Sheet names and cells are shown as plain text like any CSV cell. |
 | A decisions file built to attack the page | Only two columns are read: the group key and the decision. A key is looked up, never run or shown as HTML. A decision must be one of a short list of words, or it is ignored and counted. The file can set "Merge" or "Not a duplicate" on a group whose key it holds, and can do nothing else. It goes through the same 50 MB and 200,000 row limits. |
 | A compromised dependency | There are none. |
