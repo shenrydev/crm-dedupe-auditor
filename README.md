@@ -80,7 +80,7 @@ Two records land in the same group when they share any cleaned value. Groups cha
 
 **Confidence**
 
-- **Strong match:** the group shares an email, or shares two or more kinds of value (for example name and phone).
+- **Strong match:** records share an email, or two records agree on two or more kinds of value (for example name and phone), and every record in the group is tied in that way. A chain of single shared values, such as a name shared with one record and a phone shared with another, needs review.
 - **Needs review:** the group shares only one thing that is not an email. Two branches of one company can share a website. Two different companies can share a name.
 - A group held together by a street address alone is always "Needs review". See below.
 
