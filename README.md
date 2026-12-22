@@ -28,11 +28,14 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Loads your decisions back:** every group has a key made from its records. Load a decisions file you saved earlier and each decision goes back on the group with the same key.
 - **Shows where duplicates come from:** pick an owner or source column and see how many records each value has, how many sit in a duplicate group, and the share.
 - **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, suggested action, group key, and your decision.
+- **Lets you set keep rules:** for any column, choose the longest value, the newest or oldest record's value, the most common value, or the first one filled in. The merge preview and the merged records follow the rules.
 - **Exports the merged records:** download one row for each group with the merged values and a list of the fields in conflict.
+- **Exports a merge map:** pick the record ID column and download one row for each record to merge away, with the ID of the record it goes into, ready for a bulk merge by ID.
+- **Stays usable on large files:** a large CSV file is read and compared in the background, so the page keeps responding while it works.
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
-Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date.
+Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review. Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled.
 
 ## Use it
 
@@ -58,7 +61,7 @@ Then open `http://localhost:8000`.
 
 ## Getting a file out of your CRM
 
-Build a report or list view of the records you want to check, include the name, website, email, and phone columns plus the record ID, and export it as CSV or .xlsx. Add the street, city, and postal code columns if you want to match on address. Keeping the record ID means you can find each duplicate again when you merge, and it keeps saved decisions attached to the right groups. Add the record owner or lead source column if you want to see where duplicates come from.
+Build a report or list view of the records you want to check, include the name, website, email, and phone columns plus the record ID, and export it as CSV or .xlsx. Add the street, city, and postal code columns if you want to match on address. Keeping the record ID means you can find each duplicate again when you merge, it keeps saved decisions attached to the right groups, and the merge map needs it. Add the record owner or lead source column if you want to see where duplicates come from.
 
 ## How matching works
 
@@ -155,14 +158,55 @@ The columns you match on are never picked this way. A conflict in a name or an e
 
 Columns left out are still filled from other rows when the kept record is empty. They are not counted in the preview, and not listed in the "Conflicting fields" column of `merged-records.csv`.
 
-"Download merged records" saves `merged-records.csv`: one row for each group shown, with the merged values, the kept row, the rows merged into it, the fields filled from other rows, and the fields in conflict. Groups marked "Not a duplicate" are left out.
+"Download merged records" saves `merged-records.csv`: one row for each group shown, with the merged values, the kept row, the rows merged into it, the fields filled from other rows, the fields in conflict, and the fields chosen by a keep rule. Groups marked "Not a duplicate" are left out.
+
+**Keep rules**
+
+Without a rule, every column keeps the kept record's value. Open "Choose a keep rule for a column" under the column pickers to give any column one of these:
+
+| Rule | What it takes |
+|---|---|
+| Kept record's value | The default. The kept record's value, or the first other value when the kept cell is empty |
+| Longest value | The value with the most characters |
+| Newest record's value | The value from the record with the newest date in the date column |
+| Oldest record's value | The value from the record with the oldest date in the date column |
+| Most common value | The value most records in the group agree on |
+| First filled value | The first real value in file order |
+
+- A rule looks at every record in the group, the kept one included. Blank cells and placeholders are never chosen.
+- A field a rule settles is not a conflict. The preview marks it "by keep rule" and lists the values it passed over.
+- On a tie between different values the rule settles nothing: the kept record's value stays and the conflict is still shown. In the sample, "Longest value" on Account Name leaves group 8 in conflict, because `Juniper Gate Staffing` and `Orchard Quay Software` are the same length.
+- A tie between values that mean the same, such as one phone number written two ways, goes to the kept record's own value.
+- Newest and oldest need a date that can be read. With none in the group, the field is merged the usual way.
+- A rule wins over "Left out of conflicts". The record ID column never takes a rule, because an ID is never copied from one record to another.
+- Rules are held in the page's memory, like decisions. They are gone when you reload or load another file.
+
+The rules have the same names and outcomes as `--prefer` in the companion command line tool: `kept`, `longest`, `newest`, `oldest`, `most-common`, `filled-first`.
+
+**Merge map**
+
+A bulk merge in a CRM is done by record ID. Pick the "Record ID column" in step 2 and "Download merge map" saves `merge-map.csv`: one row for each record to merge away.
+
+| Column | What it holds |
+|---|---|
+| Winner ID | The ID of the record to keep |
+| Loser ID | The ID of the record to merge into it |
+| Group key | The group's key |
+| Match | "Strong match" or "Needs review" |
+| Winner row, Loser row | Where each record sits in the file |
+
+- The button is switched off until a record ID column is chosen.
+- It covers the groups shown, so the "Show" and "Decision" filters apply. Filter to strong matches to leave the "Needs review" groups out.
+- Groups marked "Not a duplicate" are left out.
+- A merge is left out when either record has no ID. A whole group is left out when one of its IDs is on more than one row of the file. A merge by ID is not safe for those, and the page says how many were left out.
+- The columns are the ones the companion command line tool writes with `--merge-map`.
 
 **Decisions**
 
 Each group has three choices: "Undecided", "Merge", and "Not a duplicate". They are radio buttons, so they work from the keyboard.
 
 - The page shows a count of each, and the "Decision" filter narrows the list to one of them.
-- A group marked "Not a duplicate" shows "Leave as is" for every record. It is left out of the merged records download and out of the owner or source table.
+- A group marked "Not a duplicate" shows "Leave as is" for every record. It is left out of the merged records download, the merge map, and the owner or source table.
 - "Download groups as CSV" includes a "Group key" column and a "Decision" column.
 - "Download decisions" saves `decisions.csv`: one row for every group with its key, its decision, the reason it matched, the row to keep, and the rows in the group.
 - Decisions are held in the page's memory only. Nothing is saved or sent. Reload the page or load another file and they are gone, so download them before you leave.
@@ -205,6 +249,10 @@ Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by thi
 - The second list in step 4 and the decisions file must be CSV.
 - It needs a current browser. Unpacking relies on a built-in browser feature that older browsers lack. The page says so if it is missing. CSV still works.
 
+**Large files**
+
+A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there. The page says so and keeps responding while it works. The worker is the page's own `worker.js`, running in the same tab on your device. If the browser will not start it, the page does the work itself and says first that it will not respond while it works. An .xlsx workbook is unpacked in the page and, at 20,000 records or more, compared in the worker.
+
 **What it skips on purpose**
 
 - Blank cells and placeholders such as `N/A`, `unknown`, `test`, and `000-000-0000`.
@@ -218,7 +266,7 @@ Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by thi
 - Workbooks over 50 MB, or that unpack to more than 400 MB. Those are refused. Export CSV and split it.
 - Merging. It finds duplicates, previews the merge, and hands you a list. It never changes your CRM.
 - Saving your review. Decisions live in the open page only. Download them to keep them, and load the file back next time.
-- Picking a winner in a conflict. The kept record's value always wins in the preview and in the merged records file. Check conflicts by hand.
+- Picking a winner in a conflict on its own. The kept record's value wins in the preview and in the merged records file unless you give the column a keep rule. Check conflicts by hand.
 - Listing more than five other values for one field in a merge preview. Past five it says how many more there are.
 
 ## Security
@@ -241,16 +289,16 @@ node --test
 | `csv.js` | Reads and writes CSV, with no dependencies |
 | `xlsx.js` | Reads one sheet of an .xlsx workbook, with no dependencies |
 | `match.js` | Cleans values, groups duplicates, and picks the record to keep |
-| `worker.js` | Runs the comparison for large files in the background, so the page stays usable |
+| `worker.js` | Reads and compares large files in the background, so the page stays usable |
 | `keys.js` | Makes each group's key and reads a saved decisions file |
 | `health.js` | Measures how complete and clean each column is |
-| `merge.js` | Works out the single record a merge would produce, and which columns are expected to differ |
+| `merge.js` | Works out the single record a merge would produce, applies the keep rules, builds the merge map, and finds the columns expected to differ |
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the group keys and decisions, the owner or source counts, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the background worker, and the security promises |
 
 ## Want a database that stays clean?
 
