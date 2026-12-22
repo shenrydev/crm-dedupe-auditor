@@ -1,5 +1,7 @@
 // Reads the chosen file, runs the matching in match.js, and shows the groups.
 // The file is read with the browser's own file reader. It is never sent anywhere.
+// A large file is handed to worker.js, the page's own background worker, to be
+// read and compared. That is the only place a file's contents ever go.
 // An .xlsx workbook is unpacked by xlsx.js, in this page, the same way.
 (function () {
   "use strict";
@@ -149,6 +151,8 @@
       return;
     }
     showError("file-error", "");
+    // Rows the worker holds for an earlier file are let go.
+    if (workerHolds !== 0 && workerHolds !== state.loads) stopWorker();
     state.fileName = fileName;
     state.headers = parsed.headers;
     state.rows = parsed.rows;
@@ -235,6 +239,8 @@
         fileFailed("This browser cannot unpack .xlsx files. Use a current browser, or save the sheet as CSV.");
       } else if (xlsx && xlsx.looksLikeOldWorkbook(bytes)) {
         fileFailed("That looks like an old .xls file or a password protected workbook. Save it as .xlsx or CSV and try again.");
+      } else if (file.size >= READ_AWAY_FROM && typeof Worker !== "undefined") {
+        readAway(decodeText(bytes), file.name, load);
       } else loadText(decodeText(bytes), file.name, false);
     };
     reader.onerror = function () {
@@ -267,14 +273,18 @@
     return map;
   }
 
-  // A big file is compared in a background worker, so the page stays usable.
-  // A small one is compared at once. If the worker cannot start or fails, the
-  // page falls back to comparing the file itself.
+  // A big file is read and compared in a background worker, so the page stays
+  // usable. A small one is read and compared at once. If the worker cannot
+  // start or fails, the page falls back to doing the work itself.
   var BUSY_FROM = 20000;
+  // CSV text this size or larger is turned into rows in the worker.
+  var READ_AWAY_FROM = 2 * 1024 * 1024;
   var pending = 0;
   var worker = null;
   var workerBusy = false;
   var workerUrl = null;
+  // Which load the worker read itself and still holds the rows of. 0 for none.
+  var workerHolds = 0;
 
   // The page's policy lets a script be loaded as a worker only through this one
   // rule, and the rule can only ever name worker.js.
@@ -297,6 +307,77 @@
     if (worker) worker.terminate();
     worker = null;
     workerBusy = false;
+    workerHolds = 0;
+  }
+
+  // True when the worker is running. False when it could not be started.
+  function startWorker() {
+    try {
+      if (!worker) worker = new Worker(workerAddress());
+    } catch (error) {
+      stopWorker();
+      return false;
+    }
+    return true;
+  }
+
+  // Turns the text of a large CSV file into rows in the worker. The rows come
+  // back in pieces, so the page never stops for long. What was on screen for
+  // the file before is put away first, because it no longer matches.
+  function readAway(text, fileName, load) {
+    var ticket = ++pending;
+    var rows = [];
+    // The fallback: the page reads the text itself. It says so first and lets
+    // the message reach the screen, because it cannot respond while it reads.
+    function readHere() {
+      stopWorker();
+      if (load !== state.loads) return;
+      byId("file-status").textContent = "Reading " + fileName + ". The page will not respond for a moment.";
+      requestAnimationFrame(function () {
+        setTimeout(function () {
+          if (load === state.loads) loadTable(window.DedupeCsv.parse(text, { maxRows: MAX_ROWS }), fileName, false);
+        }, 0);
+      });
+    }
+    state.workbook = null;
+    state.result = null;
+    showError("file-error", "");
+    ["mapping", "results", "cross"].forEach(function (id) {
+      byId(id).hidden = true;
+    });
+    byId("file-status").textContent = "Reading " + fileName + " in the background. You can keep using the page.";
+    if (workerBusy) stopWorker();
+    if (!startWorker()) {
+      readHere();
+      return;
+    }
+    workerBusy = true;
+    worker.onmessage = function (event) {
+      var reply = event.data;
+      if (reply.ticket !== ticket || load !== state.loads) return;
+      if (reply.rows) {
+        reply.rows.forEach(function (row) {
+          rows.push(row);
+        });
+        return;
+      }
+      workerBusy = false;
+      if (reply.failed || !reply.table || (reply.table.ok && reply.table.count !== rows.length)) {
+        readHere();
+        return;
+      }
+      if (reply.table.ok) {
+        reply.table.rows = rows;
+        workerHolds = load;
+      }
+      loadTable(reply.table, fileName, false);
+    };
+    worker.onerror = function (event) {
+      event.preventDefault();
+      if (ticket !== pending) return;
+      readHere();
+    };
+    worker.postMessage({ ticket: ticket, text: text, maxRows: MAX_ROWS });
   }
 
   function run(moveFocus) {
@@ -331,10 +412,7 @@
     byId("results").hidden = true;
     byId("busy").textContent =
       "Comparing " + count.format(state.rows.length) + " records in the background. You can keep using the page.";
-    try {
-      if (!worker) worker = new Worker(workerAddress());
-    } catch (error) {
-      stopWorker();
+    if (!startWorker()) {
       compareHere(ticket, records, options, map, moveFocus);
       return;
     }
@@ -359,6 +437,11 @@
       stopWorker();
       compareHere(ticket, records, options, map, moveFocus);
     };
+    // The worker already has the rows of a file it read, so only the choices go.
+    if (workerHolds === state.loads) {
+      worker.postMessage({ ticket: ticket, held: true, map: map, options: options, idColumn: idColumn });
+      return;
+    }
     worker.postMessage({
       ticket: ticket,
       records: records,

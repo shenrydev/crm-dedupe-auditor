@@ -67,11 +67,24 @@ test("review decisions are held in page memory and nowhere else", () => {
   assert.match(app, /decisions: new Map\(\)/);
   for (const name of scripts) {
     assert.doesNotMatch(read(name), /\b(caches|cookieStore|showSaveFilePicker|BroadcastChannel|window\.name)\b/, `${name} could keep or pass on data`);
-    // Only the page talks to the worker, in one place, and decisions are not part of what it sends.
+    // Only the page talks to the worker, and decisions are not part of what it sends.
     if (name !== "app.js") assert.doesNotMatch(read(name), /postMessage/, `${name} could pass on data`);
   }
-  assert.equal(app.match(/postMessage/g).length, 1);
-  assert.match(app, /worker\.postMessage\(\{\s*ticket: ticket,\s*records: records,\s*options: options,\s*ids:/);
+  // Three messages, each written out in full: the text of a large file to
+  // read, the choices for comparing a file the worker read, and the records
+  // of a file the page read.
+  assert.equal(app.match(/postMessage/g).length, 3);
+  assert.equal(app.match(/worker\.postMessage\(\{/g).length, 3);
+  assert.match(app, /worker\.postMessage\(\{ ticket: ticket, text: text, maxRows: MAX_ROWS \}\);/);
+  assert.match(app, /worker\.postMessage\(\{ ticket: ticket, held: true, map: map, options: options, idColumn: idColumn \}\);/);
+  assert.match(
+    app,
+    /worker\.postMessage\(\{\s*ticket: ticket,\s*records: records,\s*options: options,\s*ids:\s*idColumn >= 0\s*\? state\.rows\.map\(function \(row\) \{\s*return row\[idColumn\];\s*\}\)\s*: null,\s*\}\);/,
+  );
+  // What goes with them is the matching choices and nothing about decisions.
+  assert.match(app, /var options = \{\s*closeNames: [^\n]+\n\s*emailDomains: [^\n]+\n\s*\};/);
+  assert.match(app, /function mapping\(\) \{\s*var map = \{\};\s*TYPES\.forEach\(function \(type\) \{\s*map\[type\] = Number\(byId\("col-" \+ type\)\.value\);/);
+  assert.doesNotMatch(read("worker.js"), /decision/i);
   assert.match(html, /Decisions are held in\s+this page's memory only/);
 });
 
@@ -344,8 +357,19 @@ test("the page can load one script as a worker, and only worker.js", () => {
 
 test("the worker only compares: no network, storage, files, or code from text", () => {
   const worker = read("worker.js");
-  assert.equal(worker.match(/importScripts\(/g).length, 1);
-  assert.match(worker, /importScripts\("match\.js", "keys\.js"\);/);
+  // It loads the CSV reader, the matching and the keys, in one line, and nothing else.
+  assert.equal(worker.match(/importScripts/g).length, 1);
+  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js"\);$/m);
+  // It answers the page in five fixed ways and talks to no one else.
+  assert.deepEqual(worker.match(/self\.postMessage\(\{[^;]*\}\);/g), [
+    "self.postMessage({ ticket: job.ticket, table: { ok: false, message: table.message } });",
+    "self.postMessage({ ticket: job.ticket, rows: held.slice(start, start + CHUNK) });",
+    "self.postMessage({ ticket: job.ticket, table: { ok: true, headers: table.headers, truncated: table.truncated, count: held.length } });",
+    "self.postMessage({ ticket: job.ticket, result: result, keys: keys });",
+    "self.postMessage({ ticket: job.ticket, failed: true });",
+  ]);
+  assert.equal(worker.match(/postMessage/g).length, 5);
+  assert.doesNotMatch(worker, /MessageChannel|MessagePort|\bclients\b|\bopen\s*\(/);
   assert.doesNotMatch(
     worker,
     /fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|indexedDB|caches|localStorage|\beval\b|Function\(|setTimeout|setInterval|Blob|URL\b|FileReader|new Worker|BroadcastChannel|navigator/,
@@ -386,4 +410,115 @@ test("the worker finds the same groups and keys as the page does", () => {
   // A job it cannot read is reported, not thrown.
   scope.onmessage({ data: { ticket: 9, records: null, options } });
   assert.deepEqual(JSON.parse(JSON.stringify(sent[2])), { ticket: 9, failed: true });
+  // Asked to compare rows it was never given to read: reported, not thrown.
+  scope.onmessage({ data: { ticket: 10, held: true, map: guess, options, idColumn: -1 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[3])), { ticket: 10, failed: true });
+});
+
+// Runs worker.js the way a browser would, with nothing in reach but what it loads.
+function startWorker() {
+  const vm = require("node:vm");
+  const sent = [];
+  const loaded = [];
+  const scope = { postMessage: (message) => sent.push(JSON.parse(JSON.stringify(message))) };
+  scope.self = scope;
+  scope.importScripts = (...names) =>
+    names.forEach((name) => {
+      loaded.push(name);
+      vm.runInContext(read(name), context);
+    });
+  const context = vm.createContext(scope);
+  vm.runInContext(read("worker.js"), context);
+  return { scope, sent, loaded };
+}
+
+test("the worker reads a large CSV file into the same table the page would", () => {
+  const { parse } = require("../csv.js");
+  const { scope, sent, loaded } = startWorker();
+  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js"]);
+  const lines = ["Account ID;Account Name;Phone;Note"];
+  for (let i = 0; i < 12000; i++) lines.push(`A-${i};"Company ${i % 9000}; Inc";555-010-${String(i % 100).padStart(4, "0")};"line one\nline two"`);
+  const text = "\ufeff" + lines.join("\r\n");
+  const here = parse(text, { maxRows: 200000 });
+  scope.onmessage({ data: { ticket: 4, text, maxRows: 200000 } });
+  const last = sent[sent.length - 1];
+  assert.deepEqual(last, { ticket: 4, table: { ok: true, headers: here.headers, truncated: false, count: 12000 } });
+  // The rows come back in pieces of 5,000 at most, in order, and nothing else is sent.
+  const pieces = sent.slice(0, -1);
+  assert.deepEqual(pieces.map((piece) => [piece.ticket, piece.rows.length, Object.keys(piece).length]), [[4, 5000, 2], [4, 5000, 2], [4, 2000, 2]]);
+  assert.deepEqual([].concat(...pieces.map((piece) => piece.rows)), here.rows);
+  assert.equal(here.rows[11999][1], "Company 2999; Inc");
+
+  // The same row limit as the page, and the same word when it is reached.
+  sent.length = 0;
+  scope.onmessage({ data: { ticket: 5, text, maxRows: 7000 } });
+  const capped = parse(text, { maxRows: 7000 });
+  assert.deepEqual(sent[sent.length - 1], { ticket: 5, table: { ok: true, headers: capped.headers, truncated: true, count: 7000 } });
+  assert.deepEqual([].concat(...sent.slice(0, -1).map((piece) => piece.rows)), capped.rows);
+
+  // A file that is not CSV gets the page's own message, and no rows.
+  ["", "Name,Email", "Name\u0000,Email\nA,b"].forEach((bad, index) => {
+    sent.length = 0;
+    scope.onmessage({ data: { ticket: 6 + index, text: bad, maxRows: 200000 } });
+    assert.deepEqual(sent, [{ ticket: 6 + index, table: { ok: false, message: parse(bad).message } }]);
+  });
+});
+
+test("the worker compares the rows it read and finds what the page would", () => {
+  const match = require("../match.js");
+  const keys = require("../keys.js");
+  const { parse } = require("../csv.js");
+  require("../sample.js");
+  const text = globalThis.DedupeSample.text;
+  const parsed = parse(text);
+  const map = Object.assign(match.guessColumns(parsed.headers), match.guessAddressColumns(parsed.headers));
+  const records = parsed.rows.map((row) => {
+    const record = {};
+    Object.keys(map).forEach((type) => {
+      if (map[type] >= 0) record[type] = row[map[type]];
+    });
+    return record;
+  });
+  const options = { closeNames: true, emailDomains: false };
+  const here = JSON.parse(JSON.stringify(match.findDuplicates(records, options)));
+  assert.ok(here.groups.length > 0);
+  const { scope, sent } = startWorker();
+  scope.onmessage({ data: { ticket: 1, text, maxRows: 200000 } });
+  [-1, 0].forEach((idColumn, index) => {
+    sent.length = 0;
+    scope.onmessage({ data: { ticket: 2 + index, held: true, map, options, idColumn } });
+    assert.deepEqual(sent, [{ ticket: 2 + index, result: here, keys: keys.groupKeys(here.groups, records, parsed.rows, idColumn) }]);
+  });
+  // A column position that is not a whole number from 0 up is not used.
+  sent.length = 0;
+  scope.onmessage({ data: { ticket: 4, held: true, map: Object.assign({}, map, { phone: "__proto__", email: -1, website: 1.5 }), options, idColumn: -1 } });
+  const fewer = records.map((record) => {
+    const copy = Object.assign({}, record);
+    delete copy.phone;
+    delete copy.email;
+    delete copy.website;
+    return copy;
+  });
+  assert.deepEqual(sent[0].result, JSON.parse(JSON.stringify(match.findDuplicates(fewer, options))));
+  // A file that failed to read leaves nothing behind to compare.
+  sent.length = 0;
+  scope.onmessage({ data: { ticket: 5, text: "", maxRows: 200000 } });
+  scope.onmessage({ data: { ticket: 6, held: true, map, options, idColumn: -1 } });
+  assert.deepEqual(sent[1], { ticket: 6, failed: true });
+});
+
+test("only a large CSV file is read in the worker, and the page can always read it itself", () => {
+  const app = read("app.js");
+  assert.match(app, /var READ_AWAY_FROM = 2 \* 1024 \* 1024;/);
+  // One way in: a CSV file of that size or more, after the size check and the workbook checks.
+  assert.equal(app.match(/readAway\(/g).length, 2);
+  assert.match(app, /\} else if \(file\.size >= READ_AWAY_FROM && typeof Worker !== "undefined"\) \{\s*readAway\(decodeText\(bytes\), file\.name, load\);\s*\} else loadText\(decodeText\(bytes\), file\.name, false\);/);
+  // The sample, a second list and a decisions file are read in the page as before.
+  assert.match(app, /loadText\(window\.DedupeSample\.text, window\.DedupeSample\.name, true\);/);
+  // The fallback reads the same text with the same reader and the same row limit.
+  assert.match(app, /function readHere\(\) \{\s*stopWorker\(\);\s*if \(load !== state\.loads\) return;/);
+  assert.match(app, /if \(load === state\.loads\) loadTable\(window\.DedupeCsv\.parse\(text, \{ maxRows: MAX_ROWS \}\), fileName, false\);/);
+  assert.ok(app.match(/readHere\(\);/g).length >= 3);
+  // The worker keeps to the same row limit, which the page sends.
+  assert.match(read("worker.js"), /self\.DedupeCsv\.parse\(job\.text, \{ maxRows: job\.maxRows \}\)/);
 });
