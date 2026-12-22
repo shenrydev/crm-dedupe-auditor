@@ -215,3 +215,194 @@ test("finding the columns in a 200,000 row file is quick", () => {
   assert.deepEqual(expectedToDiffer(rows, 8), [0, 4]);
   assert.ok(Date.now() - started < 3000, "took too long");
 });
+
+// ---- Keep rules ----
+
+const { mergeMap, activeRules, KEEP_RULES } = require("../merge.js");
+const rule = (column, name) => ({ prefer: new Map([[column, name]]), dateColumn: 2 });
+
+test("the keep rules are the six the command line tool takes", () => {
+  assert.deepEqual(
+    KEEP_RULES.map((entry) => entry.value),
+    ["kept", "longest", "newest", "oldest", "most-common", "filled-first"],
+  );
+  KEEP_RULES.forEach((entry) => assert.ok(entry.label.length > 0));
+});
+
+test("with no rule, or the kept rule, a merge is what it was before", () => {
+  const rows = [
+    ["Acme", "555-010-0101", "2020-01-01"],
+    ["Acme Corp", "555-010-0199", "2021-01-01"],
+  ];
+  const plain = mergeGroup(rows, [0, 1], 0, none);
+  const kept = mergeGroup(rows, [0, 1], 0, none, rule(0, "kept"));
+  assert.deepEqual(kept.values, plain.values);
+  assert.equal(kept.conflicts, plain.conflicts);
+  assert.equal(kept.settled, 0);
+  assert.equal(plain.settled, 0);
+  assert.equal(plain.fields[0].rule, "");
+});
+
+test("longest takes the longest value and the conflict is settled", () => {
+  const rows = [
+    ["Acme", "x", ""],
+    ["Acme Corporation", "x", ""],
+    ["Acme Co", "x", ""],
+  ];
+  const merged = mergeGroup(rows, [0, 1, 2], 0, none, rule(0, "longest"));
+  assert.equal(merged.values[0], "Acme Corporation");
+  const field = merged.fields[0];
+  assert.deepEqual([field.source, field.from, field.rule, field.settled, field.conflict, field.replaced], ["rule", 1, "longest", true, false, "Acme"]);
+  // The values passed over are still listed.
+  assert.deepEqual(field.others, [{ row: 0, value: "Acme" }, { row: 2, value: "Acme Co" }]);
+  assert.equal(merged.conflicts, 0);
+  assert.equal(merged.settled, 1);
+});
+
+test("a tie between different values keeps the kept value and reports the conflict", () => {
+  const rows = [
+    ["Acme One", "x", "2020-01-01"],
+    ["Acme Two", "x", "2020-01-01"],
+  ];
+  ["longest", "most-common", "newest", "oldest"].forEach((name) => {
+    const merged = mergeGroup(rows, [0, 1], 1, none, rule(0, name));
+    const field = merged.fields[0];
+    assert.equal(merged.values[0], "Acme Two", name);
+    assert.deepEqual([field.source, field.from, field.rule, field.settled, field.conflict], ["keeper", 1, name, false, true], name);
+    assert.deepEqual(field.others, [{ row: 0, value: "Acme One" }], name);
+    assert.equal(merged.conflicts, 1, name);
+    assert.equal(merged.settled, 0, name);
+  });
+});
+
+test("a tie between values that mean the same goes to the kept record", () => {
+  const rows = [
+    ["a", "(555) 010-0101", ""],
+    ["a", "555.010.0101", ""],
+    ["a", "+1 555 0100101", ""],
+  ];
+  const phone = { name: -1, website: -1, email: -1, phone: 1 };
+  const tied = mergeGroup([["a", "555-010-0101"], ["a", "555.010.0101"]], [0, 1], 1, phone, { prefer: new Map([[1, "longest"]]) });
+  assert.deepEqual([tied.values[1], tied.fields[1].settled, tied.fields[1].from, tied.fields[1].conflict], ["555.010.0101", true, 1, false]);
+  // Rows 0 and 2 are as long as each other and are one phone number, so the kept one wins.
+  const longer = mergeGroup(rows, [0, 1, 2], 2, phone, { prefer: new Map([[1, "longest"]]) });
+  assert.deepEqual([longer.values[1], longer.fields[1].from, longer.fields[1].settled], ["+1 555 0100101", 2, true]);
+  assert.deepEqual(longer.fields[1].others, []);
+});
+
+test("newest and oldest go by the date column and skip dates that cannot be read", () => {
+  const rows = [
+    ["Old name", "x", "2019-03-03"],
+    ["New name", "x", "2023-06-01"],
+    ["Undated name", "x", "soon"],
+    ["", "x", "2024-01-01"],
+  ];
+  const members = [0, 1, 2, 3];
+  const newest = mergeGroup(rows, members, 0, none, rule(0, "newest"));
+  // Row 3 is newer but has no value, so it is not a candidate.
+  assert.deepEqual([newest.values[0], newest.fields[0].from, newest.fields[0].replaced], ["New name", 1, "Old name"]);
+  const oldest = mergeGroup(rows, members, 1, none, rule(0, "oldest"));
+  assert.deepEqual([oldest.values[0], oldest.fields[0].from], ["Old name", 0]);
+  // No date column, or no date that can be read: the rule settles nothing.
+  const noColumn = mergeGroup(rows, members, 2, none, { prefer: new Map([[0, "newest"]]) });
+  assert.deepEqual([noColumn.values[0], noColumn.fields[0].settled, noColumn.fields[0].conflict], ["Undated name", false, true]);
+  const unread = mergeGroup([["A", "x", "soon"], ["B", "x", ""]], [0, 1], 0, none, rule(0, "newest"));
+  assert.deepEqual([unread.values[0], unread.fields[0].settled, unread.conflicts], ["A", false, 1]);
+});
+
+test("most common takes the value most records agree on", () => {
+  const rows = [
+    ["Acme Ltd", "x", ""],
+    ["Acme", "x", ""],
+    ["ACME", "x", ""],
+  ];
+  const merged = mergeGroup(rows, [0, 1, 2], 0, none, rule(0, "most-common"));
+  assert.deepEqual([merged.values[0], merged.fields[0].from, merged.fields[0].source, merged.conflicts], ["Acme", 1, "rule", 0]);
+  // The kept record's own spelling wins among the values that agree.
+  const own = mergeGroup(rows, [0, 1, 2], 2, none, rule(0, "most-common"));
+  assert.deepEqual([own.values[0], own.fields[0].from, own.fields[0].source], ["ACME", 2, "keeper"]);
+});
+
+test("first filled takes the first real value in file order, wherever the kept record is", () => {
+  const rows = [
+    ["N/A", "x", ""],
+    ["First", "x", ""],
+    ["Second", "x", ""],
+  ];
+  const merged = mergeGroup(rows, [2, 0, 1], 2, none, rule(0, "filled-first"));
+  assert.deepEqual([merged.values[0], merged.fields[0].from, merged.fields[0].replaced], ["First", 1, "Second"]);
+  assert.equal(merged.filled, 0);
+});
+
+test("a rule that fills an empty kept cell counts as filled, and a column empty everywhere stays empty", () => {
+  const rows = [
+    ["", "", ""],
+    ["Acme", "", ""],
+  ];
+  const merged = mergeGroup(rows, [0, 1], 0, none, { prefer: new Map([[0, "longest"], [1, "longest"]]) });
+  assert.deepEqual([merged.fields[0].source, merged.fields[0].from, merged.fields[0].settled, merged.fields[0].replaced], ["filled", 1, true, ""]);
+  assert.deepEqual([merged.fields[1].source, merged.fields[1].settled], ["empty", false]);
+  assert.equal(merged.filled, 1);
+  assert.equal(merged.settled, 1);
+});
+
+test("a rule wins over a column left out of conflicts", () => {
+  const rows = [
+    ["Acme", "x", "2020-01-01"],
+    ["Acme", "x", "2022-01-01"],
+  ];
+  const merged = mergeGroup(rows, [0, 1], 0, none, { ignore: [2], prefer: new Map([[2, "newest"]]), dateColumn: 2 });
+  assert.deepEqual([merged.values[2], merged.fields[2].settled, merged.fields[2].expected], ["2022-01-01", true, false]);
+  assert.equal(merged.expected, 0);
+});
+
+test("the record ID column and unknown rule names never take a rule", () => {
+  const choices = new Map([[0, "longest"], [1, "kept"], [2, "newest"], [3, "__proto__"], [4, "constructor"]]);
+  assert.deepEqual(Array.from(activeRules(choices, 0)), [[2, "newest"]]);
+  assert.deepEqual(Array.from(activeRules(choices, -1)), [[0, "longest"], [2, "newest"]]);
+  assert.equal(activeRules(undefined, -1).size, 0);
+});
+
+// ---- Merge map ----
+
+const group = (members, keeper, key, confidence) => ({ members, keeper, key, confidence: confidence || "strong" });
+
+test("the merge map has one row per record to merge away, in the command line tool's columns", () => {
+  const rows = [["A-1", "Acme"], ["A-2", "Acme"], ["A-3", "Acme"], ["A-4", "Bolt"], ["A-5", "Bolt"]];
+  const map = mergeMap([group([0, 1, 2], 1, "g-1"), group([3, 4], 3, "g-2", "review")], rows, 0);
+  assert.deepEqual(map.table, [
+    ["Winner ID", "Loser ID", "Group key", "Match", "Winner row", "Loser row"],
+    ["A-2", "A-1", "g-1", "Strong match", 3, 2],
+    ["A-2", "A-3", "g-1", "Strong match", 3, 4],
+    ["A-4", "A-5", "g-2", "Needs review", 5, 6],
+  ]);
+  assert.deepEqual([map.pairs, map.reviewPairs, map.emptyId, map.sharedId], [3, 1, 0, 0]);
+});
+
+test("a merge is left out when a record has no ID, and a group when an ID is not unique", () => {
+  const rows = [["A-1"], [""], ["N/A"], ["A-4"], ["A-5"], ["A-5"], ["A-7"], ["A-8"], [" A-9 "]];
+  const map = mergeMap([group([0, 1, 2], 0, "g-1"), group([3, 4], 3, "g-2"), group([6, 7, 8], 8, "g-3"), group([1, 6], 1, "g-4")], rows, 0);
+  assert.deepEqual(map.table.slice(1), [
+    ["A-9", "A-7", "g-3", "Strong match", 10, 8],
+    ["A-9", "A-8", "g-3", "Strong match", 10, 9],
+  ]);
+  // g-1 loses both merges (blank and N/A), g-4 has a winner with no ID, g-2 holds an ID that is on two rows.
+  assert.deepEqual([map.pairs, map.emptyId, map.sharedId], [2, 3, 1]);
+});
+
+test("an ID that looks like a formula is neutralized when the merge map is written", () => {
+  const { serialize } = require("../csv.js");
+  const rows = [["=cmd|' /C calc'!A0"], ["@SUM(1)"], ["+A1"], ["-5"]];
+  const map = mergeMap([group([0, 1], 0, "g-1"), group([2, 3], 2, "g-2")], rows, 0);
+  assert.equal(serialize(map.table.slice(1)), "'=cmd|' /C calc'!A0,'@SUM(1),g-1,Strong match,2,3\r\n'+A1,-5,g-2,Strong match,4,5");
+});
+
+test("no groups, no rows", () => {
+  assert.deepEqual(mergeMap([], [["A-1"]], 0), {
+    table: [["Winner ID", "Loser ID", "Group key", "Match", "Winner row", "Loser row"]],
+    pairs: 0,
+    reviewPairs: 0,
+    emptyId: 0,
+    sharedId: 0,
+  });
+});
