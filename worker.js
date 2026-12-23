@@ -1,10 +1,11 @@
 // Reads and compares a large file away from the page, so the page stays usable
-// while it works. It loads the same csv.js, match.js and keys.js the page uses.
+// while it works. It loads the same csv.js, match.js, keys.js and ignore.js the
+// page uses.
 // It is given CSV text or records, sends back rows or groups, and does nothing
 // else: no network, no storage, no files.
 "use strict";
 
-importScripts("csv.js", "match.js", "keys.js");
+importScripts("csv.js", "match.js", "keys.js", "ignore.js");
 
 // How many rows go back to the page in one message, so the page takes them in
 // short steps and never stops for long.
@@ -54,7 +55,10 @@ function compare(job) {
           })
         : null;
   }
-  var result = self.DedupeMatch.findDuplicates(records, job.options);
+  // Values on the ignore list are left out of the comparison. The keys are
+  // still made from the records as they are in the file.
+  var compared = self.DedupeIgnore.apply(records, job.options ? job.options.ignore : null).records;
+  var result = self.DedupeMatch.findDuplicates(compared, job.options);
   var keys = result.groups.map(function (group) {
     return self.DedupeKeys.groupKey(
       group.members.map(function (member) {

@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "csv.js", "xlsx.js", "match.js", "keys.js", "health.js", "merge.js", "breakdown.js", "sample.js", "app.js"];
+const scripts = ["guard.js", "csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "sample.js", "app.js"];
 const html = read("index.html");
 
 test("the page forbids all network requests and unsafe script sinks", () => {
@@ -82,14 +82,16 @@ test("review decisions are held in page memory and nowhere else", () => {
     /worker\.postMessage\(\{\s*ticket: ticket,\s*records: records,\s*options: options,\s*ids:\s*idColumn >= 0\s*\? state\.rows\.map\(function \(row\) \{\s*return row\[idColumn\];\s*\}\)\s*: null,\s*\}\);/,
   );
   // What goes with them is the matching choices and nothing about decisions.
-  assert.match(app, /var options = \{\s*closeNames: [^\n]+\n\s*emailDomains: [^\n]+\n\s*\};/);
+  // The ignore list is one of those choices: the values typed in its box.
+  assert.match(app, /var options = \{\s*closeNames: [^\n]+\n\s*emailDomains: [^\n]+\n\s*ignore: state\.ignore\.values,\n\s*\};/);
+  assert.match(app, /state\.ignore = window\.DedupeIgnore\.read\(state\.ignoreText\);/);
   assert.match(app, /function mapping\(\) \{\s*var map = \{\};\s*TYPES\.forEach\(function \(type\) \{\s*map\[type\] = Number\(byId\("col-" \+ type\)\.value\);/);
   assert.doesNotMatch(read("worker.js"), /decision/i);
   assert.match(html, /Decisions are held in\s+this page's memory only/);
 });
 
 test("the logic modules never touch the page", () => {
-  for (const name of ["csv.js", "xlsx.js", "match.js", "keys.js", "health.js", "merge.js", "breakdown.js"]) {
+  for (const name of ["csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js"]) {
     assert.doesNotMatch(read(name), /\bdocument\b|\bwindow\b|\bnavigator\b/, `${name} reaches for the page`);
   }
 });
@@ -357,9 +359,9 @@ test("the page can load one script as a worker, and only worker.js", () => {
 
 test("the worker only compares: no network, storage, files, or code from text", () => {
   const worker = read("worker.js");
-  // It loads the CSV reader, the matching and the keys, in one line, and nothing else.
+  // It loads the CSV reader, the matching, the keys and the ignore list, in one line, and nothing else.
   assert.equal(worker.match(/importScripts/g).length, 1);
-  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js"\);$/m);
+  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js", "ignore\.js"\);$/m);
   // It answers the page in five fixed ways and talks to no one else.
   assert.deepEqual(worker.match(/self\.postMessage\(\{[^;]*\}\);/g), [
     "self.postMessage({ ticket: job.ticket, table: { ok: false, message: table.message } });",
@@ -435,7 +437,7 @@ function startWorker() {
 test("the worker reads a large CSV file into the same table the page would", () => {
   const { parse } = require("../csv.js");
   const { scope, sent, loaded } = startWorker();
-  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js"]);
+  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js", "ignore.js"]);
   const lines = ["Account ID;Account Name;Phone;Note"];
   for (let i = 0; i < 12000; i++) lines.push(`A-${i};"Company ${i % 9000}; Inc";555-010-${String(i % 100).padStart(4, "0")};"line one\nline two"`);
   const text = "\ufeff" + lines.join("\r\n");
@@ -521,4 +523,61 @@ test("only a large CSV file is read in the worker, and the page can always read 
   assert.ok(app.match(/readHere\(\);/g).length >= 3);
   // The worker keeps to the same row limit, which the page sends.
   assert.match(read("worker.js"), /self\.DedupeCsv\.parse\(job\.text, \{ maxRows: job\.maxRows \}\)/);
+});
+
+// ---- The ignore list ----
+
+test("the worker leaves out ignored values the same way the page does, and keeps the keys", () => {
+  const match = require("../match.js");
+  const keys = require("../keys.js");
+  const ignore = require("../ignore.js");
+  const { parse } = require("../csv.js");
+  require("../sample.js");
+  const text = globalThis.DedupeSample.text;
+  const parsed = parse(text);
+  const map = Object.assign(match.guessColumns(parsed.headers), match.guessAddressColumns(parsed.headers));
+  const records = parsed.rows.map((row) => {
+    const record = {};
+    Object.keys(map).forEach((type) => {
+      if (map[type] >= 0) record[type] = row[map[type]];
+    });
+    return record;
+  });
+  const options = { closeNames: false, emailDomains: false, ignore: ["Redfern Property Group", "https://www.lanternfish.example/", "(555) 010-0105"] };
+  const plain = match.findDuplicates(records, { closeNames: false, emailDomains: false });
+  const here = JSON.parse(JSON.stringify(match.findDuplicates(ignore.apply(records, options.ignore).records, options)));
+  assert.equal(plain.groups.length, 8);
+  assert.equal(here.groups.length, 6);
+  // Both ways in: rows the worker read itself, and records the page sends.
+  const { scope, sent } = startWorker();
+  scope.onmessage({ data: { ticket: 1, text, maxRows: 200000 } });
+  sent.length = 0;
+  scope.onmessage({ data: { ticket: 2, held: true, map, options, idColumn: -1 } });
+  scope.onmessage({ data: { ticket: 3, records, options, ids: null } });
+  // The keys come from the records as they are in the file, not the emptied copies.
+  const made = keys.groupKeys(here.groups, records, parsed.rows, -1);
+  assert.deepEqual(sent, [
+    { ticket: 2, result: here, keys: made },
+    { ticket: 3, result: here, keys: made },
+  ]);
+  // A list that is not a list of text changes nothing and breaks nothing.
+  const same = JSON.parse(JSON.stringify(plain));
+  [undefined, null, "billing@harborpine.example", { length: 1, 0: "billing@harborpine.example" }, [null, 7, {}, ["x"]], ["__proto__", "constructor"]].forEach((bad, index) => {
+    sent.length = 0;
+    scope.onmessage({ data: { ticket: 10 + index, records, options: { closeNames: false, emailDomains: false, ignore: bad }, ids: null } });
+    assert.deepEqual(sent[0].result, same, "list " + index);
+  });
+  assert.equal({}.email, undefined);
+  // The matching itself takes no ignore list. The emptying happens before it.
+  assert.doesNotMatch(read("match.js"), /ignore/i);
+});
+
+test("the ignore list is typed text, shown as text, and goes nowhere but the comparison", () => {
+  const app = read("app.js");
+  assert.match(html, /<textarea id="ignore-list" rows="3" spellcheck="false" autocomplete="off" aria-describedby="ignore-help"><\/textarea>/);
+  // It is read in one place, when a comparison starts.
+  assert.equal(app.match(/byId\("ignore-list"\)\.value/g).length, 2);
+  assert.equal(app.match(/DedupeIgnore\.read\(/g).length, 1);
+  assert.match(app, /note\.textContent =\s*plural\(ignore\.values\.length, "value", "values"\) \+ " ignored\./);
+  assert.match(html, /The list stays in this page\./);
 });

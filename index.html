@@ -144,6 +144,16 @@
             </p>
           </div>
           <div class="field">
+            <label for="ignore-list">Never match on these values</label>
+            <textarea id="ignore-list" rows="3" spellcheck="false" autocomplete="off" aria-describedby="ignore-help"></textarea>
+            <p class="help" id="ignore-help">
+              One value on each line: an email address, a phone number, a website, a name or a
+              street address. Use it for a shared switchboard number or a generic mailbox.
+              Records are never linked by a value on this list. The list stays in this page.
+            </p>
+            <button type="button" id="ignore-apply" class="button">Apply ignore list</button>
+          </div>
+          <div class="field">
             <label for="keep-rule">When merging, suggest keeping</label>
             <select id="keep-rule">
               <option value="complete">The most complete record</option>
@@ -227,6 +237,7 @@
         </dl>
         <p id="truncated" class="help" hidden></p>
         <p id="free-mail" class="help" hidden></p>
+        <p id="ignored-note" class="help" hidden></p>
         <div id="too-common" class="notice" hidden>
           <p class="help" id="too-common-intro"></p>
           <ul id="too-common-list" class="help"></ul>
@@ -418,6 +429,7 @@
     <script src="xlsx.js"></script>
     <script src="match.js"></script>
     <script src="keys.js"></script>
+    <script src="ignore.js"></script>
     <script src="health.js"></script>
     <script src="merge.js"></script>
     <script src="breakdown.js"></script>

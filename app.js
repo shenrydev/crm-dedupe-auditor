@@ -61,6 +61,10 @@
     // Keep rules: what was picked for each column, and the pickers.
     rules: new Map(),
     ruleSelects: [],
+    // The ignore list as it was read for the comparison on screen, and the
+    // text it was read from.
+    ignore: { values: [], unusable: 0, over: 0 },
+    ignoreText: "",
   };
   var count = new Intl.NumberFormat("en-US");
 
@@ -403,9 +407,12 @@
 
     var records = toRecords(state.rows, map);
     state.records = records;
+    state.ignoreText = byId("ignore-list").value;
+    state.ignore = window.DedupeIgnore.read(state.ignoreText);
     var options = {
       closeNames: byId("close-names").checked && map.name >= 0,
       emailDomains: emailDomains(map),
+      ignore: state.ignore.values,
     };
     if (state.rows.length < BUSY_FROM || typeof Worker === "undefined") {
       compareHere(ticket, records, options, map, moveFocus);
@@ -464,7 +471,9 @@
   function compareHere(ticket, records, options, map, moveFocus) {
     function work() {
       if (ticket !== pending) return;
-      state.result = window.DedupeMatch.findDuplicates(records, options);
+      // Values on the ignore list are left out of the comparison. The group
+      // keys are still made from the records as they are in the file.
+      state.result = window.DedupeMatch.findDuplicates(window.DedupeIgnore.apply(records, options.ignore).records, options);
       assignKeys();
       finish(state.result, map, moveFocus);
     }
@@ -694,6 +703,27 @@
       " a free mailbox from a public email provider. These are matched on the full address only, never on the domain.";
   }
 
+  // Says how many values on the ignore list were used for this comparison.
+  function renderIgnored() {
+    var ignore = state.ignore;
+    var note = byId("ignored-note");
+    note.hidden = ignore.values.length === 0 && ignore.unusable === 0 && ignore.over === 0;
+    note.textContent =
+      plural(ignore.values.length, "value", "values") + " ignored. Records were not matched on " +
+      (ignore.values.length === 1 ? "it" : "them") + "." +
+      (ignore.unusable > 0
+        ? " " + plural(ignore.unusable, "line", "lines") + " on the list could not be used, because " +
+          (ignore.unusable === 1 ? "it is" : "they are") + " blank once cleaned or too long."
+        : "") +
+      (ignore.over > 0 ? " " + plural(ignore.over, "line", "lines") + " past the limit of " + window.DedupeIgnore.MAX_VALUES + " were left off." : "");
+  }
+
+  // Compares again when the ignore list has changed since the last comparison.
+  function applyIgnore() {
+    if (state.rows.length === 0 || byId("ignore-list").value === state.ignoreText) return;
+    run(false);
+  }
+
   // Step 4: a second list, checked against the first file.
   function loadCross(text, fileName) {
     var parsed = window.DedupeCsv.parse(text, { maxRows: MAX_ROWS });
@@ -725,9 +755,13 @@
   function runCross() {
     var cross = state.cross;
     if (!cross || !state.records) return;
-    cross.result = window.DedupeMatch.crossCheck(state.records, toRecords(cross.rows, cross.map), {
-      emailDomains: emailDomains(mapping()),
-    });
+    // The ignore list holds for the second list too.
+    var ignore = state.ignore.values;
+    cross.result = window.DedupeMatch.crossCheck(
+      window.DedupeIgnore.apply(state.records, ignore).records,
+      window.DedupeIgnore.apply(toRecords(cross.rows, cross.map), ignore).records,
+      { emailDomains: emailDomains(mapping()) },
+    );
     var stats = cross.result.stats;
     byId("cross-total").textContent = count.format(stats.incoming);
     byId("cross-matched").textContent = count.format(stats.matched);
@@ -1082,6 +1116,8 @@
       list.appendChild(make("li", "", item.label.replace("Same ", "") + " " + item.value + " (" + count.format(item.count) + " records)"));
     });
 
+    renderIgnored();
+
     byId("group-tools").hidden = stats.groups === 0;
     byId("map-note").hidden = stats.groups === 0;
     refreshMapNote();
@@ -1396,6 +1432,8 @@
   byId("email-domains").addEventListener("change", function () {
     if (state.rows.length > 0) run(false);
   });
+  byId("ignore-list").addEventListener("change", applyIgnore);
+  byId("ignore-apply").addEventListener("click", applyIgnore);
   byId("cross-file").addEventListener("change", function (event) {
     var file = event.target.files[0];
     event.target.value = "";
