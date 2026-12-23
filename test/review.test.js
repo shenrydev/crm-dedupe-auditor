@@ -76,7 +76,7 @@ test("a company email domain counts as email, and a similar name or a person cou
   reported.forEach((type) => assert.ok(covered.includes(type), type));
 });
 
-test("search looks at the cells, the reasons, the group number and the key, whatever the capitals", () => {
+test("search looks at the cells, the reasons and the group key, whatever the capitals", () => {
   const { groups, rows } = sampleGroups();
   const find = (search) => numbers(review.filterGroups(groups, rows, { search }));
   // A cell of a record: the owner column, which is not matched on.
@@ -88,8 +88,7 @@ test("search looks at the cells, the reasons, the group number and the key, what
   // The cleaned value in a reason, which is in no cell as typed.
   assert.deepEqual(find("5550100105"), [3]);
   assert.deepEqual(find("same address"), [1, 2, 4, 8]);
-  // The group number and the key.
-  assert.deepEqual(find("group 7"), [7]);
+  // The group key.
   assert.deepEqual(find(groups[4].key.toUpperCase()), [5]);
   assert.deepEqual(find("no such text anywhere"), []);
   // Odd text is only ever looked for.

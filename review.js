@@ -37,10 +37,10 @@
     return null;
   }
 
-  // Everything about a group that can be searched: its number and key, why
-  // it matched, and every cell of its records.
+  // Everything about a group that can be searched: its key, why it matched,
+  // and every cell of its records.
   function haystack(group, rows) {
-    var parts = ["group " + group.number, text(group.key)];
+    var parts = [text(group.key)];
     (group.reasons || []).forEach(function (reason) {
       parts.push(text(reason.label), text(reason.value));
     });
