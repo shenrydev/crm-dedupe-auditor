@@ -219,6 +219,8 @@
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("filter").value = "all";
     byId("decision-filter").value = "any";
+    byId("reason-filter").value = "any";
+    byId("search").value = "";
     byId("mapping").hidden = false;
     byId("cross").hidden = false;
     byId("cross-sample").hidden = !isSample;
@@ -1082,13 +1084,26 @@
     byId("health").hidden = total === 0;
   }
 
+  // The groups left after the search box and the three filters.
   function visibleGroups() {
-    var filter = byId("filter").value;
-    var decision = byId("decision-filter").value;
-    return state.result.groups.filter(function (group) {
-      if (filter !== "all" && group.confidence !== filter) return false;
-      return decision === "any" || group.decision === (decision === "undecided" ? "" : decision);
+    return window.DedupeReview.filterGroups(state.result.groups, state.rows, {
+      confidence: byId("filter").value,
+      decision: byId("decision-filter").value,
+      reason: byId("reason-filter").value,
+      search: byId("search").value,
     });
+  }
+
+  // Says how many groups the search and filters leave, out of how many.
+  function renderShownCount(shown) {
+    var total = state.result.stats.groups;
+    var note = byId("shown-count");
+    note.hidden = total === 0;
+    note.textContent =
+      shown === total
+        ? "Showing " + (total === 1 ? "the 1 group" : "all " + count.format(total) + " groups") + "."
+        : "Showing " + count.format(shown) + " of " + plural(total, "group", "groups") +
+          ". The groups, merged records and merge map downloads cover only the groups shown.";
   }
 
   function render() {
@@ -1140,8 +1155,9 @@
     var container = byId("groups");
     container.textContent = "";
     if (groups.length === 0 && state.result.stats.groups > 0) {
-      container.appendChild(make("p", "help", "No groups match this filter."));
+      container.appendChild(make("p", "help", "No groups match the search and filters."));
     }
+    renderShownCount(groups.length);
 
     groups.slice(0, state.shown).forEach(function (group) {
       var card = make("article", "group");
@@ -1488,11 +1504,17 @@
       renderGroups();
     });
   });
-  ["filter", "decision-filter"].forEach(function (id) {
+  ["filter", "decision-filter", "reason-filter"].forEach(function (id) {
     byId(id).addEventListener("change", function () {
       state.shown = PAGE;
       renderGroups();
     });
+  });
+  // The list follows the search box as it is typed in.
+  byId("search").addEventListener("input", function () {
+    if (!state.result) return;
+    state.shown = PAGE;
+    renderGroups();
   });
   byId("more").addEventListener("click", function () {
     state.shown += PAGE;

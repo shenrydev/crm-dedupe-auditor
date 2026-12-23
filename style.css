@@ -379,6 +379,15 @@ details + details {
   width: auto;
 }
 
+.search-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.search-field input {
+  min-width: 0;
+}
+
 .headline-label {
   margin: 0;
   color: var(--muted);
