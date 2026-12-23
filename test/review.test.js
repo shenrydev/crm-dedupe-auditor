@@ -139,3 +139,126 @@ test("the page offers the same reasons, a labelled search box and a count that i
   // A new file starts with an empty search and no reason picked.
   assert.match(app, /byId\("reason-filter"\)\.value = "any";\s*byId\("search"\)\.value = "";/);
 });
+
+// ---- Bulk decisions and undo ----
+
+test("a bulk merge applies to strong matches nobody has decided on", () => {
+  const { groups, rows } = sampleGroups();
+  assert.deepEqual(numbers(review.bulkTargets(groups)), [1, 2, 3, 4, 5]);
+  groups[1].decision = "not";
+  groups[3].decision = "merge";
+  // A group already marked either way is left out, so a bulk mark never overrules a person.
+  assert.deepEqual(numbers(review.bulkTargets(groups)), [1, 3, 5]);
+  // It follows whatever list it is given: here, the groups left by a filter.
+  assert.deepEqual(numbers(review.bulkTargets(review.filterGroups(groups, rows, { reason: "phone" }))), [1, 3]);
+  assert.deepEqual(review.bulkTargets(review.filterGroups(groups, rows, { confidence: "review" })), []);
+  assert.deepEqual(review.bulkTargets([]), []);
+});
+
+// The page's own steps, on plain data: set decisions as one action, and take the last action back.
+function reviewer(groups) {
+  const history = review.createHistory();
+  const byKey = new Map(groups.map((group) => [group.members.join(","), group]));
+  return {
+    history,
+    decide(kind, list, decision) {
+      const kept = history.record(kind, list.map((group) => ({ key: group.members.join(","), before: group.decision, after: decision })));
+      list.forEach((group) => {
+        group.decision = decision;
+      });
+      return kept;
+    },
+    undo() {
+      const action = history.undo();
+      if (action) action.changes.forEach((change) => (byKey.get(change.key).decision = change.before));
+      return action;
+    },
+    decisions: () => groups.map((group) => group.decision),
+  };
+}
+
+test("undo takes back the last action, single or bulk, and then the one before", () => {
+  const { groups } = sampleGroups();
+  const desk = reviewer(groups);
+  assert.equal(desk.history.size(), 0);
+  assert.equal(desk.undo(), null);
+  assert.equal(desk.decide("single", [groups[1]], "not"), 1);
+  assert.equal(desk.decide("single", [groups[5]], "merge"), 1);
+  assert.equal(desk.decide("bulk", review.bulkTargets(groups), "merge"), 4);
+  assert.deepEqual(desk.decisions(), ["merge", "not", "merge", "merge", "merge", "merge", "", ""]);
+  assert.equal(desk.history.size(), 3);
+  // The bulk mark goes back as one step. The two single decisions stay.
+  const bulk = desk.undo();
+  assert.equal(bulk.kind, "bulk");
+  assert.equal(bulk.changes.length, 4);
+  assert.deepEqual(desk.decisions(), ["", "not", "", "", "", "merge", "", ""]);
+  assert.equal(desk.undo().kind, "single");
+  assert.deepEqual(desk.decisions(), ["", "not", "", "", "", "", "", ""]);
+  desk.undo();
+  assert.deepEqual(desk.decisions(), ["", "", "", "", "", "", "", ""]);
+  assert.equal(desk.undo(), null);
+  assert.equal(desk.history.size(), 0);
+});
+
+test("undo puts back the decision a group had, not just a blank", () => {
+  const { groups } = sampleGroups();
+  const desk = reviewer(groups);
+  desk.decide("single", [groups[0]], "not");
+  desk.decide("single", [groups[0]], "merge");
+  desk.undo();
+  assert.equal(groups[0].decision, "not");
+  // A decisions file that is loaded is one action too.
+  desk.decide("load", [groups[0], groups[1], groups[2]], "merge");
+  assert.deepEqual(desk.decisions().slice(0, 3), ["merge", "merge", "merge"]);
+  assert.equal(desk.undo().kind, "load");
+  assert.deepEqual(desk.decisions().slice(0, 3), ["not", "", ""]);
+});
+
+test("an action that changes nothing is not remembered, and only the last 100 actions are kept", () => {
+  const { groups } = sampleGroups();
+  const history = review.createHistory();
+  assert.equal(history.record("bulk", []), 0);
+  assert.equal(history.record("single", [{ key: "0,2", before: "merge", after: "merge" }]), 0);
+  assert.equal(history.size(), 0);
+  // Of a mixed action, only the real changes are kept.
+  assert.equal(history.record("load", [{ key: "0,2", before: "", after: "merge" }, { key: "3,6", before: "not", after: "not" }]), 1);
+  assert.deepEqual(history.undo(), { kind: "load", changes: [{ key: "0,2", before: "", after: "merge" }] });
+  assert.equal(review.MAX_HISTORY, 100);
+  for (let i = 0; i < 130; i++) history.record("single", [{ key: String(i), before: "", after: "merge" }]);
+  assert.equal(history.size(), 100);
+  assert.equal(history.undo().changes[0].key, "129");
+  history.clear();
+  assert.equal(history.size(), 0);
+  assert.equal(history.undo(), null);
+  const small = review.createHistory(2);
+  ["a", "b", "c"].forEach((key) => small.record("single", [{ key, before: "", after: "not" }]));
+  assert.deepEqual([small.undo().changes[0].key, small.undo().changes[0].key, small.undo()], ["c", "b", null]);
+  assert.equal(groups.length, 8);
+});
+
+test("the page routes every decision change through one remembered step", () => {
+  // The three ways a decision changes: a radio button, the bulk button, a decisions file.
+  assert.equal(app.match(/decide\(\s*"(single|bulk|load)",/g).length, 3);
+  assert.match(app, /function setDecision\(group, value\) \{\s*decide\("single", \[\{ group: group, decision: value \}\]\);/);
+  assert.match(app, /decide\("load", found\.restored\);/);
+  // Nothing else sets a decision, apart from the fresh groups of a new comparison and undo itself.
+  assert.equal(app.match(/storeDecision\(/g).length, 2);
+  assert.equal(app.match(/\.decision = /g).length, 3);
+  assert.equal(app.match(/state\.decisions\.(set|delete)\(/g).length, 4);
+  // The bulk button works on what the search and filters leave, on every page of the list.
+  assert.match(app, /function bulkMerge\(\) \{\s*if \(!state\.result\) return;\s*var shown = visibleGroups\(\);\s*var targets = window\.DedupeReview\.bulkTargets\(shown\);/);
+  // The history is in the page's memory, and a new file starts it empty.
+  assert.match(app, /history: window\.DedupeReview\.createHistory\(\),/);
+  assert.match(app, /state\.decisions = new Map\(\);\s*state\.history\.clear\(\);/);
+  assert.doesNotMatch(read("review.js"), /\bdocument\b|\bwindow\b|postMessage|Storage|indexedDB/);
+});
+
+test("the bulk and undo buttons start switched off, are described, and report what they did", () => {
+  assert.match(html, /<button type="button" id="bulk-merge" class="button" aria-describedby="bulk-help" disabled>Mark all shown strong matches as merge \(0\)<\/button>/);
+  assert.match(html, /<button type="button" id="undo" class="button" disabled>Undo last decision<\/button>/);
+  assert.match(html, /<p id="bulk-status" class="help" role="status"><\/p>/);
+  assert.match(app, /bulk\.disabled = targets === 0;\s*byId\("undo"\)\.disabled = state\.history\.size\(\) === 0;/);
+  // A button that switches itself off hands the keyboard focus on.
+  assert.match(app, /focusFirst\(\["undo", "search"\]\);/);
+  assert.match(app, /focusFirst\(\["undo", "bulk-merge", "search"\]\);/);
+});

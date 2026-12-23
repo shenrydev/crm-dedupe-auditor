@@ -1,5 +1,6 @@
 // Helps a reviewer work through the groups: narrows the list by search text,
-// match reason, confidence and decision.
+// match reason, confidence and decision, picks the groups a bulk decision
+// applies to, and remembers decision changes so the last one can be undone.
 // No dependencies. Works in the browser and in Node.
 
 (function (root) {
@@ -17,8 +18,9 @@
     { value: "address", label: "Address", types: ["address"] },
   ];
 
-  // The longest search text that is used.
+  // The longest search text that is used, and the most actions kept for undo.
   var MAX_SEARCH = 200;
+  var MAX_HISTORY = 100;
 
   function text(value) {
     return value === null || value === undefined ? "" : String(value);
@@ -86,11 +88,54 @@
     });
   }
 
+  // The groups a bulk "merge" applies to: strong matches nobody has decided
+  // on yet. A group already marked is never changed by a bulk action.
+  function bulkTargets(groups) {
+    return groups.filter(function (group) {
+      return group.confidence === "strong" && group.decision === "";
+    });
+  }
+
+  // Remembers decision changes, newest last, so they can be taken back one
+  // action at a time. An action is one click: a single decision, a bulk mark,
+  // or a decisions file loaded. Only the group's rows and the decision before
+  // and after are kept.
+  function createHistory(limit) {
+    var most = limit > 0 ? limit : MAX_HISTORY;
+    var actions = [];
+    return {
+      // changes: [{ key, before, after }]. Changes that change nothing are
+      // dropped. Returns how many were kept.
+      record: function (kind, changes) {
+        var real = changes.filter(function (change) {
+          return change.before !== change.after;
+        });
+        if (real.length === 0) return 0;
+        actions.push({ kind: kind, changes: real });
+        if (actions.length > most) actions.shift();
+        return real.length;
+      },
+      // Takes the newest action off and returns it, or null when there is none.
+      undo: function () {
+        return actions.length === 0 ? null : actions.pop();
+      },
+      size: function () {
+        return actions.length;
+      },
+      clear: function () {
+        actions = [];
+      },
+    };
+  }
+
   var api = {
     REASONS: REASONS,
     MAX_SEARCH: MAX_SEARCH,
+    MAX_HISTORY: MAX_HISTORY,
     searchTerms: searchTerms,
     filterGroups: filterGroups,
+    bulkTargets: bulkTargets,
+    createHistory: createHistory,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeReview = api;

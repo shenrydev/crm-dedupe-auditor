@@ -65,6 +65,9 @@
     // text it was read from.
     ignore: { values: [], unusable: 0, over: 0 },
     ignoreText: "",
+    // The decision changes made so far, so the last action can be undone.
+    // Held in the page's memory, like the decisions themselves.
+    history: window.DedupeReview.createHistory(),
   };
   var count = new Intl.NumberFormat("en-US");
 
@@ -165,6 +168,8 @@
     state.rows = parsed.rows;
     state.truncated = parsed.truncated;
     state.decisions = new Map();
+    state.history.clear();
+    byId("bulk-status").textContent = "";
     byId("file-status").textContent =
       fileName + ": " + count.format(parsed.rows.length) + " records, " + parsed.headers.length + " columns.";
 
@@ -886,17 +891,117 @@
     })[0].label;
   }
 
+  // What a decision is stored under: the rows in the group.
+  function memberKey(group) {
+    return group.members.join(",");
+  }
+
   function storeDecision(group, value) {
     group.decision = value;
-    var key = group.members.join(",");
+    var key = memberKey(group);
     if (value === "") state.decisions.delete(key);
     else state.decisions.set(key, value);
   }
 
+  // Sets a decision on each group given and remembers what each one was, as
+  // one action that "Undo" can take back. Returns how many groups changed.
+  function decide(kind, entries) {
+    var changed = state.history.record(
+      kind,
+      entries.map(function (entry) {
+        return { key: memberKey(entry.group), before: entry.group.decision, after: entry.decision };
+      }),
+    );
+    entries.forEach(function (entry) {
+      storeDecision(entry.group, entry.decision);
+    });
+    return changed;
+  }
+
   function setDecision(group, value) {
-    storeDecision(group, value);
+    decide("single", [{ group: group, decision: value }]);
+    byId("bulk-status").textContent = "";
     renderDecisionCounts();
     renderBreakdown();
+    refreshBulk(visibleGroups());
+  }
+
+  // The bulk button says how many groups it would mark, and is switched off
+  // at none. Undo is switched off when there is nothing to take back.
+  function refreshBulk(shown) {
+    var targets = window.DedupeReview.bulkTargets(shown).length;
+    var bulk = byId("bulk-merge");
+    bulk.textContent = "Mark all shown strong matches as merge (" + count.format(targets) + ")";
+    bulk.disabled = targets === 0;
+    byId("undo").disabled = state.history.size() === 0;
+  }
+
+  // A button that is switched off cannot hold the keyboard focus, so the
+  // focus moves to the first of these that can.
+  function focusFirst(ids) {
+    for (var i = 0; i < ids.length; i++) {
+      if (!byId(ids[i]).disabled) {
+        byId(ids[i]).focus();
+        return;
+      }
+    }
+  }
+
+  // Marks every strong match left by the search and filters as "Merge", on
+  // every page of the list. Groups already decided are left as they are.
+  function bulkMerge() {
+    if (!state.result) return;
+    var shown = visibleGroups();
+    var targets = window.DedupeReview.bulkTargets(shown);
+    if (targets.length === 0) return;
+    var strong = shown.filter(function (group) {
+      return group.confidence === "strong";
+    }).length;
+    decide(
+      "bulk",
+      targets.map(function (group) {
+        return { group: group, decision: "merge" };
+      }),
+    );
+    renderDecisionCounts();
+    renderBreakdown();
+    renderGroups();
+    byId("bulk-status").textContent =
+      "Marked " + plural(targets.length, "strong match", "strong matches") + ' as "Merge".' +
+      (strong > targets.length
+        ? " " + plural(strong - targets.length, "strong match was", "strong matches were") + " already decided and left as " + (strong - targets.length === 1 ? "it was." : "they were.")
+        : "") +
+      ' Press "Undo last decision" to take it back.';
+    focusFirst(["undo", "search"]);
+  }
+
+  // Takes back the last decision action: one group marked by hand, a bulk
+  // mark, or a decisions file loaded. Each group goes back to what it was.
+  function undoDecision() {
+    if (!state.result) return;
+    var action = state.history.undo();
+    if (!action) return;
+    var byKey = new Map();
+    state.result.groups.forEach(function (group) {
+      byKey.set(memberKey(group), group);
+    });
+    action.changes.forEach(function (change) {
+      if (change.before === "") state.decisions.delete(change.key);
+      else state.decisions.set(change.key, change.before);
+      // A group that is not on screen now, because a setting changed, gets
+      // its earlier decision back if it comes back.
+      var group = byKey.get(change.key);
+      if (group) group.decision = change.before;
+    });
+    renderDecisionCounts();
+    renderBreakdown();
+    renderGroups();
+    var kinds = { single: "the last decision", bulk: "the bulk mark", load: "the decisions file" };
+    byId("bulk-status").textContent =
+      "Took back " + kinds[action.kind] + ": " +
+      plural(action.changes.length, "group is", "groups are") + " back to what " + (action.changes.length === 1 ? "it was" : "they were") + ". " +
+      (state.history.size() === 0 ? "Nothing more to undo." : plural(state.history.size(), "earlier action", "earlier actions") + " can still be undone.");
+    focusFirst(["undo", "bulk-merge", "search"]);
   }
 
   // Puts back the decisions in a file saved earlier: this page's decisions
@@ -915,9 +1020,8 @@
     }
     showError("decisions-error", "");
     var found = window.DedupeKeys.matchDecisions(state.result.groups, read.decisions);
-    found.restored.forEach(function (entry) {
-      storeDecision(entry.group, entry.decision);
-    });
+    decide("load", found.restored);
+    byId("bulk-status").textContent = "";
     renderDecisionCounts();
     renderBreakdown();
     renderGroups();
@@ -1158,6 +1262,7 @@
       container.appendChild(make("p", "help", "No groups match the search and filters."));
     }
     renderShownCount(groups.length);
+    refreshBulk(groups);
 
     groups.slice(0, state.shown).forEach(function (group) {
       var card = make("article", "group");
@@ -1520,6 +1625,8 @@
     state.shown += PAGE;
     renderGroups();
   });
+  byId("bulk-merge").addEventListener("click", bulkMerge);
+  byId("undo").addEventListener("click", undoDecision);
   byId("export").addEventListener("click", exportGroups);
   byId("export-merged").addEventListener("click", exportMerged);
   byId("export-map").addEventListener("click", exportMap);

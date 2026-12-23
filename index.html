@@ -362,6 +362,17 @@
           <p id="decisions-status" class="help" role="status"></p>
           <p id="decisions-error" class="error" role="alert" hidden></p>
           <p id="decision-counts" class="help" role="status"></p>
+          <div id="bulk-tools" class="actions">
+            <button type="button" id="bulk-merge" class="button" aria-describedby="bulk-help" disabled>Mark all shown strong matches as merge (0)</button>
+            <button type="button" id="undo" class="button" disabled>Undo last decision</button>
+          </div>
+          <p id="bulk-help" class="help">
+            The bulk button marks every strong match left by the search and filters as "Merge",
+            on every page of the list. Groups you have already decided are left as they are.
+            "Undo last decision" takes back the last thing that changed a decision: one group you
+            marked, a bulk mark, or a decisions file you loaded.
+          </p>
+          <p id="bulk-status" class="help" role="status"></p>
         </div>
 
         <p id="none" class="help" hidden>No duplicates found on the columns you chose.</p>
