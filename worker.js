@@ -58,7 +58,7 @@ function compare(job) {
   // Values on the ignore list are left out of the comparison. The keys are
   // still made from the records as they are in the file.
   var compared = self.DedupeIgnore.apply(records, job.options ? job.options.ignore : null).records;
-  var result = self.DedupeMatch.findDuplicates(compared, job.options);
+  var result = self.DedupeMatch.findDuplicates(compared, self.DedupeIgnore.forMatching(job.options || {}, job.options ? job.options.ignore : null));
   var keys = result.groups.map(function (group) {
     return self.DedupeKeys.groupKey(
       group.members.map(function (member) {

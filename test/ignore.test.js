@@ -131,3 +131,43 @@ test("the ignore list adds little to a 200,000 record run", () => {
   assert.equal(applied.cells, 4000 + 20);
   assert.ok(took < 5000, "took " + took + " ms");
 });
+
+// ---- Fixes from the code review ----
+
+test("a phone number written with dots is ignored as a phone number", () => {
+  const ignore = require("../ignore.js");
+  const match = require("../match.js");
+  ["555.010.0100", "1.800.555.0100", "(555) 010-0100 x12"].forEach((typed) => {
+    const sets = ignore.compile([typed]).sets;
+    assert.equal(sets.phone.size, 1, typed);
+    assert.equal(sets.website.size, 0, typed);
+    assert.equal(sets.name.size, 0, typed);
+  });
+  const records = [{ name: "Acme", phone: "(555) 010-0100" }, { name: "Bolt", phone: "555-010-0100" }];
+  const applied = ignore.apply(records, ["555.010.0100"]);
+  assert.equal(applied.cells, 2);
+  assert.equal(match.findDuplicates(applied.records, ignore.forMatching({}, ["555.010.0100"])).groups.length, 0);
+  // A real site is still a site.
+  assert.equal(ignore.compile(["acme.example"]).sets.website.size, 1);
+});
+
+test("a listed website also stops the company email domain from linking records", () => {
+  const ignore = require("../ignore.js");
+  const match = require("../match.js");
+  const records = [
+    { name: "Ann", email: "ann@acme.example", website: "acme.example" },
+    { name: "Bob", email: "bob@acme.example" },
+  ];
+  const options = { emailDomains: true, ignore: ["acme.example"] };
+  assert.equal(match.findDuplicates(records, { emailDomains: true }).groups.length, 1);
+  const found = match.findDuplicates(ignore.apply(records, options.ignore).records, ignore.forMatching(options, options.ignore));
+  assert.equal(found.groups.length, 0);
+  // The options given are not changed, and with no list they pass through as they are.
+  assert.deepEqual(options.ignore, ["acme.example"]);
+  assert.equal(typeof ignore.forMatching(options, []).ignore, "undefined");
+  // The same email address on two records still links them.
+  const same = [{ name: "A", email: "x@acme.example" }, { name: "B", email: "x@acme.example" }];
+  assert.equal(match.findDuplicates(ignore.apply(same, ["acme.example"]).records, ignore.forMatching({}, ["acme.example"])).groups.length, 1);
+  const cross = match.crossCheck([records[0]], [records[1]], ignore.forMatching({ emailDomains: true }, ["acme.example"]));
+  assert.equal(cross.stats.matched, 0);
+});

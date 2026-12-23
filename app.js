@@ -480,7 +480,7 @@
       if (ticket !== pending) return;
       // Values on the ignore list are left out of the comparison. The group
       // keys are still made from the records as they are in the file.
-      state.result = window.DedupeMatch.findDuplicates(window.DedupeIgnore.apply(records, options.ignore).records, options);
+      state.result = window.DedupeMatch.findDuplicates(window.DedupeIgnore.apply(records, options.ignore).records, window.DedupeIgnore.forMatching(options, options.ignore));
       assignKeys();
       finish(state.result, map, moveFocus);
     }
@@ -767,7 +767,7 @@
     cross.result = window.DedupeMatch.crossCheck(
       window.DedupeIgnore.apply(state.records, ignore).records,
       window.DedupeIgnore.apply(toRecords(cross.rows, cross.map), ignore).records,
-      { emailDomains: emailDomains(mapping()) },
+      window.DedupeIgnore.forMatching({ emailDomains: emailDomains(mapping()) }, ignore),
     );
     var stats = cross.result.stats;
     byId("cross-total").textContent = count.format(stats.incoming);

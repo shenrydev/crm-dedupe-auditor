@@ -33,6 +33,9 @@
   function kindsOf(value) {
     var kinds = [];
     if (CLEANERS.email(value) !== "") kinds.push("email");
+    // Only digits and phone punctuation: a phone number, however it is written.
+    // This comes before the website test, which would take "555.010.0100" for a site.
+    else if (!/[^\d\s()+.\/-]/.test(value.replace(/(ext|x)\.?\s*\d+\s*$/i, "")) && CLEANERS.phone(value) !== "") kinds.push("phone");
     else if (CLEANERS.website(value) !== "") kinds.push("website", "name");
     else kinds.push("phone", "name", "address");
     return kinds.filter(function (type) {
@@ -120,7 +123,23 @@
     return { records: out, cells: cells };
   }
 
-  var api = { read: read, compile: compile, apply: apply, MAX_VALUES: MAX_VALUES, MAX_LENGTH: MAX_LENGTH };
+  // The options to hand the matching, for a comparison with an ignore list.
+  // A listed website also covers the optional "same company email domain"
+  // signal, which is read from the email cell and so cannot be emptied.
+  // The options given are never changed.
+  function forMatching(options, values) {
+    var websites = compile(values).sets.website;
+    var copy = Object.assign({}, options);
+    delete copy.ignore;
+    if (websites.size > 0) {
+      copy.ignore = function (type, value) {
+        return type === "emailDomain" && websites.has(value);
+      };
+    }
+    return copy;
+  }
+
+  var api = { read: read, compile: compile, apply: apply, forMatching: forMatching, MAX_VALUES: MAX_VALUES, MAX_LENGTH: MAX_LENGTH };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeIgnore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

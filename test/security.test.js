@@ -568,8 +568,21 @@ test("the worker leaves out ignored values the same way the page does, and keeps
     assert.deepEqual(sent[0].result, same, "list " + index);
   });
   assert.equal({}.email, undefined);
-  // The matching itself takes no ignore list. The emptying happens before it.
-  assert.doesNotMatch(read("match.js"), /ignore/i);
+  // The matching itself takes no list of values: one handed to it does nothing.
+  // The emptying happens before it. Its only hook is a function, which the
+  // page and the worker both get from ignore.js for the email domain signal.
+  assert.deepEqual(JSON.parse(JSON.stringify(match.findDuplicates(records, options))), same);
+  assert.equal(read("match.js").match(/options\.ignore/g).length, 3);
+  assert.match(read("match.js"), /typeof options\.ignore === "function" \? options\.ignore : null/);
+  // With email domains on, a listed website stops that signal in the worker as it does in the page.
+  const domainOptions = { closeNames: false, emailDomains: true, ignore: ["harborpine.example"] };
+  const domainHere = JSON.parse(
+    JSON.stringify(match.findDuplicates(ignore.apply(records, domainOptions.ignore).records, ignore.forMatching(domainOptions, domainOptions.ignore))),
+  );
+  sent.length = 0;
+  scope.onmessage({ data: { ticket: 30, records, options: domainOptions, ids: null } });
+  assert.deepEqual(sent[0].result, domainHere);
+  assert.ok(!JSON.stringify(domainHere).includes("harborpine.example"));
 });
 
 test("the ignore list is typed text, shown as text, and goes nowhere but the comparison", () => {

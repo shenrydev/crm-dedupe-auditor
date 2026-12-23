@@ -325,8 +325,16 @@
   // options.maxShared: a value shared by more records than this is treated as
   // too common to mean anything (a switchboard number, a parent company site).
   // options.closeNames: also link names that are spelled almost the same.
+  // options.ignore, when it is a function, is asked about every cleaned value:
+  // ignore(type, value, index). A value it returns true for never links
+  // records and is not reported as too common. Left out, nothing changes.
+  function ignoreOf(options) {
+    return options && typeof options.ignore === "function" ? options.ignore : null;
+  }
+
   function findDuplicates(records, options) {
     var maxShared = (options && options.maxShared) || 25;
+    var ignore = ignoreOf(options);
     var closeNames = Boolean(options && options.closeNames);
     var membersByName = new Map();
     var sets = makeSets(records.length);
@@ -364,6 +372,7 @@
       records.forEach(function (record, index) {
         var value = signal.key(record);
         if (value === "") return;
+        if (ignore && ignore(signal.type, value, index)) return;
         if (!byValue.has(value)) byValue.set(value, []);
         byValue.get(value).push(index);
       });
@@ -491,23 +500,26 @@
   // baseIndex is the first base record it matched, or -1.
   function crossCheck(base, incoming, options) {
     var maxShared = (options && options.maxShared) || 25;
+    var ignore = ignoreOf(options);
     var signals = activeSignals(options).map(function (signal) {
       var byValue = new Map();
       base.forEach(function (record, index) {
         var value = signal.key(record);
         if (value === "") return;
+        if (ignore && ignore(signal.type, value, index)) return;
         if (!byValue.has(value)) byValue.set(value, []);
         byValue.get(value).push(index);
       });
       return { signal: signal, byValue: byValue };
     });
     var matchedCount = 0;
-    var rows = incoming.map(function (record) {
+    var rows = incoming.map(function (record, position) {
       var reasons = [];
       var baseIndex = -1;
       signals.forEach(function (entry) {
         var value = entry.signal.key(record);
         if (value === "") return;
+        if (ignore && ignore(entry.signal.type, value, base.length + position)) return;
         var members = entry.byValue.get(value);
         // A value on too many base records is a default, not a match.
         if (!members || members.length > maxShared) return;
