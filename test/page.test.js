@@ -49,7 +49,7 @@ test("the merged records download says which fields a keep rule chose", () => {
 });
 
 test("the copy has no long dashes", () => {
-  for (const name of ["index.html", "app.js", "worker.js", "merge.js", "style.css", "README.md", "SECURITY.md"]) {
-    assert.doesNotMatch(read(name), /\u2014/, `${name} has a long dash`);
+  for (const name of ["index.html", "app.js", "worker.js", "merge.js", "ignore.js", "review.js", "style.css", "README.md", "SECURITY.md"]) {
+    assert.doesNotMatch(read(name), /[\u2013\u2014]/, `${name} has a long dash`);
   }
 });
