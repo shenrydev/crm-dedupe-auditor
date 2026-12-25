@@ -6,14 +6,14 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 
 **[Try the live demo](https://shenrydev.github.io/crm-dedupe-auditor/)**
 
-[![The auditor showing duplicate groups found in a sample file, with the reason each group matched](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
+[![The auditor on its sample file: the ignore list with two values, the results with 7 duplicate groups, the search and filters, the copy summary button, the bulk merge button, and one group with "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
 
 ## What it does
 
 - **Reads any CRM export:** CSV that is comma, semicolon, tab, or pipe separated, or an .xlsx workbook. Up to 50 MB and 200,000 records. A workbook with several sheets gets a sheet picker.
 - **Picks the columns for you:** it guesses which columns hold name, website, email, phone, and street address. Change any of them, or switch one off.
 - **Matches the way a person would:** "Harbor & Pine Logistics" and "Harbor and Pine Logistics, Inc." are the same company. So are `https://www.site.example/contact` and `site.example`, and `(555) 010-0101` and `555.010.0101`.
-- **Shows why:** every group lists what its records share.
+- **Shows why:** every group lists what its records share. Open "Why these matched" in a group to see the cleaned values that tied its records and the rows each value is on, such as "Same phone 5550100105 on rows 6 and 11".
 - **Sorts by confidence:** "Strong match" for groups you can merge with a quick look, "Needs review" for the ones that need a person.
 - **Suggests which record to keep:** the most complete one, the oldest, or the newest. Every other record in the group is marked "Merge into row N".
 - **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
@@ -35,6 +35,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Exports the merged records:** download one row for each group with the merged values and a list of the fields in conflict.
 - **Exports a merge map:** pick the record ID column and download one row for each record to merge away, with the ID of the record it goes into, ready for a bulk merge by ID.
 - **Stays usable on large files:** a large CSV file is read and compared in the background, so the page keeps responding while it works.
+- **Copies a summary as Markdown:** one button puts a short summary on your clipboard to paste into a ticket or a message: the file name, rows read, groups by confidence, match reasons with counts, the ignore list count, and the first 20 groups with their rows and reasons. Every value from your file is escaped, so it cannot add formatting, HTML or a live link.
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
@@ -324,7 +325,7 @@ node --test
 | `index.html` | The page |
 | `csv.js` | Reads and writes CSV, with no dependencies |
 | `xlsx.js` | Reads one sheet of an .xlsx workbook, with no dependencies |
-| `match.js` | Cleans values, groups duplicates, and picks the record to keep |
+| `match.js` | Cleans values, groups duplicates, and picks the record to keep. The same file, byte for byte, is in the [Dedupe CLI](https://github.com/shenrydev/dedupe-cli) and the [GTM MCP Server](https://github.com/shenrydev/gtmmcpserver), and a test pins its hash |
 | `worker.js` | Reads and compares large files in the background, so the page stays usable |
 | `keys.js` | Makes each group's key and reads a saved decisions file |
 | `ignore.js` | Reads the ignore list and empties the ignored values before records are compared |
@@ -332,11 +333,12 @@ node --test
 | `merge.js` | Works out the single record a merge would produce, applies the keep rules, builds the merge map, and finds the columns expected to differ |
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `review.js` | Searches and filters the groups, picks the groups a bulk decision applies to, and remembers decisions for undo |
+| `explain.js` | Says which cleaned values tied the records of a group, and writes the Markdown summary with every value from the file escaped |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, bulk decisions and undo, the background worker, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the background worker, and the security promises |
 
 ## Want a database that stays clean?
 
