@@ -421,6 +421,8 @@
       emailDomains: emailDomains(map),
       ignore: state.ignore.values,
     };
+    // Kept so a group can be explained later with the choices it was found with.
+    state.compared = options;
     if (state.rows.length < BUSY_FROM || typeof Worker === "undefined") {
       compareHere(ticket, records, options, map, moveFocus);
       return;
@@ -1090,6 +1092,71 @@
       .join("; ");
   }
 
+  // Shows the cleaned values that tied the records of one group, and the rows
+  // each value is on. It is worked out from the group's own records in this
+  // page, whether the comparison ran here or in the background worker, and
+  // only when the section is opened, so a long list of groups stays light.
+  function renderWhy(container, group) {
+    var found = window.DedupeExplain.groupWhy(group, state.records, state.compared);
+    container.textContent = "";
+    var list = make("ul", "why-list");
+    found.ties.forEach(function (tie) {
+      var item = make("li");
+      item.appendChild(make("span", "why-label", tie.label));
+      item.appendChild(document.createTextNode(" "));
+      item.appendChild(make("code", "why-value", tie.value));
+      item.appendChild(document.createTextNode(" on rows " + window.DedupeExplain.listRows(tie.rows)));
+      list.appendChild(item);
+    });
+    container.appendChild(list);
+    container.appendChild(
+      make(
+        "p",
+        "help",
+        "These are the cleaned values the records were compared on, not the cells as typed. " +
+          (group.confidence === "strong"
+            ? "Strong match: every record is tied by a shared email, or by two different kinds of value."
+            : "Needs review: the records are not all tied by a shared email or by two different kinds of value.") +
+          (found.partial ? " Some values are on only part of the group." : ""),
+      ),
+    );
+  }
+
+  // Puts a short Markdown summary of the audit on the clipboard when the
+  // button is pressed. The page writes to the clipboard and never reads it.
+  // When the browser does not allow the copy, the text is shown to select.
+  function copySummary() {
+    if (!state.result) return;
+    var text = window.DedupeExplain.markdownSummary({
+      fileName: state.fileName,
+      rows: state.rows.length,
+      truncated: state.truncated,
+      stats: state.result.stats,
+      groups: state.result.groups,
+      ignored: state.ignore.values.length,
+    });
+    var status = byId("copy-status");
+    var fallback = byId("copy-fallback");
+    function copied() {
+      fallback.hidden = true;
+      status.textContent =
+        "Summary copied: " + plural(Math.min(state.result.groups.length, window.DedupeExplain.MAX_GROUPS), "group", "groups") +
+        ", " + count.format(text.length) + " characters of Markdown.";
+    }
+    function showText() {
+      status.textContent = "";
+      byId("copy-text").value = text;
+      fallback.hidden = false;
+      byId("copy-text").focus();
+      byId("copy-text").select();
+    }
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+      showText();
+      return;
+    }
+    navigator.clipboard.writeText(text).then(copied, showText);
+  }
+
   // The single record a merge of this group would produce.
   function merged(group, map) {
     return window.DedupeMerge.mergeGroup(state.rows, group.members, group.keeper, map, {
@@ -1236,6 +1303,10 @@
     });
 
     renderIgnored();
+    // A summary copied earlier is about an earlier comparison.
+    byId("copy-status").textContent = "";
+    byId("copy-fallback").hidden = true;
+    byId("copy-text").value = "";
 
     byId("group-tools").hidden = stats.groups === 0;
     byId("map-note").hidden = stats.groups === 0;
@@ -1317,6 +1388,15 @@
       wrap.appendChild(table);
       card.appendChild(wrap);
       showSuggestions();
+
+      var whyBox = make("details", "why");
+      whyBox.appendChild(make("summary", "", "Why these matched"));
+      var whyBody = make("div");
+      whyBox.appendChild(whyBody);
+      whyBox.addEventListener("toggle", function () {
+        if (whyBox.open && !whyBody.firstChild) renderWhy(whyBody, group);
+      });
+      card.appendChild(whyBox);
 
       var choices = make("fieldset", "decision");
       choices.setAttribute("aria-label", "Decision for group " + group.number);
@@ -1627,6 +1707,7 @@
   });
   byId("bulk-merge").addEventListener("click", bulkMerge);
   byId("undo").addEventListener("click", undoDecision);
+  byId("copy-summary").addEventListener("click", copySummary);
   byId("export").addEventListener("click", exportGroups);
   byId("export-merged").addEventListener("click", exportMerged);
   byId("export-map").addEventListener("click", exportMap);

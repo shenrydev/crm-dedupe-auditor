@@ -601,6 +601,46 @@ td:first-child {
   font-weight: 400;
 }
 
+/* "Why these matched" sits closed inside each group until it is asked for. */
+.why {
+  margin-top: 0.75rem;
+  background: var(--surface);
+}
+
+.why-list {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.why-list li {
+  margin: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.why-label {
+  font-weight: 500;
+}
+
+.why-value {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+#copy-fallback {
+  margin-top: 0.75rem;
+}
+
+#copy-text {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
 /* The merge preview sits closed inside each group until it is asked for. */
 .preview {
   margin-top: 0.75rem;
@@ -806,6 +846,9 @@ input[type="file"]:focus-visible {
 
   /* Closed sections and on-screen instructions are left off the page. */
   .preview:not([open]),
+  .why:not([open]),
+  #copy-status,
+  #copy-fallback,
   #breakdown:not([open]),
   #breakdown .field,
   #breakdown > .help,

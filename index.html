@@ -332,12 +332,20 @@
           <button type="button" id="export-map" class="button" aria-describedby="map-note" disabled>Download merge map</button>
           <button type="button" id="export-decisions" class="button">Download decisions</button>
           <button type="button" id="print" class="button">Print summary</button>
+          <button type="button" id="copy-summary" class="button" aria-describedby="copy-status">Copy summary as Markdown</button>
         </div>
         <p id="map-note" class="help" role="status"></p>
+        <p id="copy-status" class="help" role="status"></p>
+        <div class="field" id="copy-fallback" hidden>
+          <label for="copy-text">Summary as Markdown</label>
+          <textarea id="copy-text" rows="8" readonly spellcheck="false"></textarea>
+          <p class="help">The browser did not allow a copy. Select the text above and copy it yourself.</p>
+        </div>
 
         <div id="review-help">
           <p class="help">
-            Open "Merge preview" in a group to see the one record a merge would produce. Empty
+            Open "Why these matched" in a group to see the cleaned values that tied its records
+            and the rows each one is on. Open "Merge preview" in a group to see the one record a merge would produce. Empty
             cells in the record to keep are filled from the other rows. Columns listed under "Left
             out of conflicts" in step 2 are never counted as conflicts. A column with a keep rule
             in step 2 takes the value the rule chooses. "Download merged records" saves one row
@@ -461,6 +469,7 @@
     <script src="merge.js"></script>
     <script src="breakdown.js"></script>
     <script src="review.js"></script>
+    <script src="explain.js"></script>
     <script src="sample.js"></script>
     <script src="app.js"></script>
   </body>

@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "sample.js", "app.js"];
+const scripts = ["guard.js", "csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "explain.js", "sample.js", "app.js"];
 const html = read("index.html");
 
 test("the page forbids all network requests and unsafe script sinks", () => {
@@ -91,7 +91,7 @@ test("review decisions are held in page memory and nowhere else", () => {
 });
 
 test("the logic modules never touch the page", () => {
-  for (const name of ["csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js"]) {
+  for (const name of ["csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "explain.js"]) {
     assert.doesNotMatch(read(name), /\bdocument\b|\bwindow\b|\bnavigator\b/, `${name} reaches for the page`);
   }
 });
