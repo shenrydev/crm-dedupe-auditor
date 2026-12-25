@@ -1,4 +1,10 @@
-// Finds likely duplicate records. No dependencies. Works in the browser and in Node.
+// Finds likely duplicate records. No dependencies and no file access.
+// Works in a browser page, in a web worker and in Node.
+//
+// This one file is shared, byte for byte, by three tools: the CRM Dedupe
+// Auditor (crm-dedupe-auditor), the Dedupe CLI (dedupe-cli) and the GTM MCP
+// server (gtmmcpserver). A test in each of them pins its hash, so a change
+// here has to be made in all three together.
 //
 // Each record is reduced to a few signals: a cleaned name, a website domain,
 // an email, a phone number, a person at a company, and a street address.
@@ -209,6 +215,25 @@
     return options && options.emailDomains ? SIGNALS.concat([EMAIL_DOMAIN_SIGNAL]) : SIGNALS;
   }
 
+  // The cleaned values one record is matched on, in the order the signals are
+  // tried: [{ type, label, value }]. Empty values are left out. Takes the same
+  // options as findDuplicates. Used to explain why two records were linked.
+  function signalValues(record, options) {
+    var values = [];
+    activeSignals(options).forEach(function (signal) {
+      var value = signal.key(record);
+      if (value !== "") values.push({ type: signal.type, label: signal.label, value: value });
+    });
+    return values;
+  }
+
+  // options.ignore, when it is a function, is asked about every cleaned value:
+  // ignore(type, value, index). A value it returns true for never links
+  // records and is not reported as too common. Left out, nothing changes.
+  function ignoreOf(options) {
+    return options && typeof options.ignore === "function" ? options.ignore : null;
+  }
+
   // True when two strings differ by one typed character: one added, one missing,
   // one wrong, or two neighbours swapped.
   function oneEditApart(a, b) {
@@ -297,6 +322,50 @@
     return pairs;
   }
 
+  // Says which records of one group each of its reasons ties together.
+  // group: one group from findDuplicates. records: the records it was given,
+  // or any list that holds the group's records at their positions.
+  // options: the options findDuplicates was given.
+  // Returns one entry per reason: { type, label, value, members }, members
+  // being the positions of the records that hold the value. A similar name
+  // ties every record with one spelling to every record with the other.
+  function groupTies(group, records, options) {
+    var ignore = ignoreOf(options);
+    var held = group.members.map(function (member) {
+      return {
+        member: member,
+        values: signalValues(records[member] || {}, options).filter(function (item) {
+          return !(ignore && ignore(item.type, item.value, member));
+        }),
+      };
+    });
+    return group.reasons.map(function (reason) {
+      var type = reason.type === "closeName" ? "name" : reason.type;
+      var wanted = reason.type === "closeName" ? reason.value.split(" / ") : [reason.value];
+      var members = [];
+      held.forEach(function (entry) {
+        var has = entry.values.some(function (item) {
+          return item.type === type && wanted.indexOf(item.value) !== -1;
+        });
+        if (has) members.push(entry.member);
+      });
+      return { type: reason.type, label: reason.label, value: reason.value, members: members };
+    });
+  }
+
+  // The rule findDuplicates uses for a strong pair, given the kinds of value
+  // two records share: the same email, or two different kinds that agree.
+  // A similar name and a shared email domain never count.
+  function strongTie(types) {
+    var kinds = {};
+    var strong = false;
+    types.forEach(function (type) {
+      if (type === "email") strong = true;
+      else if (type !== "closeName" && type !== "emailDomain") kinds[type] = true;
+    });
+    return strong || Object.keys(kinds).length >= 2;
+  }
+
   // Union-find: tracks which records have been linked into the same group.
   function makeSets(size) {
     var parent = [];
@@ -325,13 +394,7 @@
   // options.maxShared: a value shared by more records than this is treated as
   // too common to mean anything (a switchboard number, a parent company site).
   // options.closeNames: also link names that are spelled almost the same.
-  // options.ignore, when it is a function, is asked about every cleaned value:
-  // ignore(type, value, index). A value it returns true for never links
-  // records and is not reported as too common. Left out, nothing changes.
-  function ignoreOf(options) {
-    return options && typeof options.ignore === "function" ? options.ignore : null;
-  }
-
+  // The ignore option: a function that names values that must never link records.
   function findDuplicates(records, options) {
     var maxShared = (options && options.maxShared) || 25;
     var ignore = ignoreOf(options);
@@ -498,6 +561,8 @@
   // Similar-name matching is not used here.
   // Returns one entry per incoming record: { matched, baseIndex, reasons }.
   // baseIndex is the first base record it matched, or -1.
+  // The ignore option: as in findDuplicates. The index it is given counts the
+  // base records first and the incoming records after them.
   function crossCheck(base, incoming, options) {
     var maxShared = (options && options.maxShared) || 25;
     var ignore = ignoreOf(options);
@@ -559,8 +624,11 @@
       return count;
     }
     function time(index) {
-      if (dateColumn < 0) return NaN;
-      var value = text(rows[index][dateColumn]);
+      // options.dateColumnOf: for rows that come from several files, the
+      // position of the date column in the file each row came from.
+      var column = options && options.dateColumnOf ? options.dateColumnOf(index) : dateColumn;
+      if (!(column >= 0)) return NaN;
+      var value = text(rows[index][column]);
       return value === "" ? NaN : Date.parse(value);
     }
 
@@ -675,6 +743,9 @@
     guessColumns: guessColumns,
     guessAddressColumns: guessAddressColumns,
     identityOf: identityOf,
+    signalValues: signalValues,
+    groupTies: groupTies,
+    strongTie: strongTie,
     guessDateColumn: guessDateColumn,
     isPlaceholder: function (value) {
       return isPlaceholder(text(value));
@@ -689,4 +760,4 @@
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeMatch = api;
-})(typeof globalThis !== "undefined" ? globalThis : this);
+})(typeof self !== "undefined" ? self : this);
