@@ -6,7 +6,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 
 **[Try the live demo](https://shenrydev.github.io/crm-dedupe-auditor/)**
 
-[![The auditor on its sample file: the ignore list with two values, the results with 7 duplicate groups, the search and filters, the copy summary button, the bulk merge button, and one group with "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
+[![The auditor results on its sample file with two values ignored: 7 duplicate groups, the search and filters, the copy summary button, the bulk merge button, and one group with "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
 
 ## What it does
 
