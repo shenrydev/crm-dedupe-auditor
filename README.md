@@ -26,7 +26,8 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Previews each merge:** open "Merge preview" in a group to see the one record a merge would produce, field by field. Empty cells are filled from the other rows, and fields where the records disagree are marked as conflicts.
 - **Keeps the conflict count honest:** a record ID is different on every record, so it would be a conflict in every group. Columns like that are found, listed under "Left out of conflicts", and not counted. Tick or untick any column to change the list.
 - **Records your decisions:** mark each group "Merge" or "Not a duplicate". See the counts, filter the list by decision, and download the decisions.
-- **Searches and filters the groups:** type in the search box, or filter by match reason (email, phone, name, website, address), by confidence, and by decision. The page says how many groups are shown.
+- **Searches and filters the groups:** type in the search box, or filter by match reason (email, phone, name, website, address), by group size (2 records, 3 to 5, more than 5), by confidence, and by decision. The page says how many groups are shown.
+- **Reviews from the keyboard:** tick "Use keyboard shortcuts" and press `j` and `k` to move between groups, and `m`, `n` or `u` to mark the group you are on "Merge", "Not a duplicate" or "Undecided". The keys are off until you tick the box.
 - **Marks in bulk, with undo:** one button marks every strong match shown as "Merge". "Undo last decision" takes back the last decision action, single or bulk.
 - **Loads your decisions back:** every group has a key made from its records. Load a decisions file you saved earlier and each decision goes back on the group with the same key.
 - **Shows where duplicates come from:** pick an owner or source column and see how many records each value has, how many sit in a duplicate group, and the share.
@@ -39,7 +40,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
-Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review. Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back.
+Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review. Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge."
 
 ## Use it
 
@@ -137,11 +138,12 @@ Some values are shared by records that are not duplicates: the switchboard numbe
 
 **Search and filters**
 
-Above the groups are three filters and a search box. They narrow the list together.
+Above the groups are four filters and a search box. They narrow the list together.
 
 - **Show:** all groups, strong matches only, or needs review only.
 - **Decision:** any, undecided, merge, or not a duplicate.
 - **Reason:** how the group matched: email, phone, name, website or address. A group with several reasons is shown under each of them. A company email domain counts as email. A similar name and the same person at the same company count as name.
+- **Size:** how many records the group holds: 2 records, 3 to 5 records, or more than 5 records. Pairs are quick to check. A large group is often a chain of records joined by one shared value, and deserves a closer look.
 - **Search:** looks in every cell of the group's records, in the reasons, and in the group key. Capitals are ignored. With several words, every word has to be found somewhere in the group, in any order. It is plain text, with no wildcards.
 
 Under the filters the page says how many groups are shown, such as "Showing 2 of 8 groups". "Download groups as CSV", "Download merged records" and "Download merge map" cover the groups shown, so clear the search and filters to download everything. "Download decisions" always covers every group.
@@ -224,7 +226,7 @@ A bulk merge in a CRM is done by record ID. Pick the "Record ID column" in step 
 | Winner row, Loser row | Where each record sits in the file |
 
 - The button is switched off until a record ID column is chosen.
-- It covers the groups shown, so the search box and the "Show", "Decision" and "Reason" filters apply. Filter to strong matches to leave the "Needs review" groups out.
+- It covers the groups shown, so the search box and the "Show", "Decision", "Reason" and "Size" filters apply. Filter to strong matches to leave the "Needs review" groups out.
 - Groups marked "Not a duplicate" are left out.
 - A merge is left out when either record has no ID. A whole group is left out when one of its IDs is on more than one row of the file. A merge by ID is not safe for those, and the page says how many were left out.
 - The columns are the ones the companion command line tool writes with `--merge-map`.
@@ -247,6 +249,25 @@ Each group has three choices: "Undecided", "Merge", and "Not a duplicate". They 
 - "Needs review" groups are never marked in bulk. Those need a person.
 - "Undo last decision" takes back the last action that changed a decision: one group you marked, a bulk mark, or a decisions file you loaded. Every group in that action goes back to what it was before. Press it again to take back the action before that, up to the last 100 actions.
 - The undo history is held in the page's memory, like the decisions. Loading another file or reloading the page empties it.
+
+**Keyboard shortcuts**
+
+Tick "Use keyboard shortcuts" under the bulk buttons to review without the mouse. The box starts unticked, and the page does nothing with a key press until you tick it.
+
+| Key | What it does |
+|---|---|
+| `j` | Moves to the next group shown |
+| `k` | Moves to the previous group shown |
+| `m` | Marks the group you are on "Merge" |
+| `n` | Marks the group you are on "Not a duplicate" |
+| `u` | Puts the group you are on back to "Undecided" |
+
+- The first press of `j` or `k` goes to the first group shown. The group you are on gets an outline, and the page says where you are, such as "Group 2, 2 of 8 shown."
+- The keys follow the search and filters. At the last group shown `j` stays there and says so. Past the 50 groups on screen, `j` brings in the next 50.
+- `m`, `n` and `u` work on the group that holds the focus, so they also work after you tab into a group. Press `j` first if you are not on one.
+- A decision made by key is the same as one made by clicking. It is counted, and "Undo last decision" takes it back.
+- The keys do nothing while you type in the search box, the ignore list or any other text box, or while a picker has the focus. A key pressed with Ctrl, Alt or the command key is left to the browser.
+- The tick is held in the page's memory only. Reload the page and the shortcuts are off again.
 
 **Group keys and loading decisions**
 
@@ -332,13 +353,13 @@ node --test
 | `health.js` | Measures how complete and clean each column is |
 | `merge.js` | Works out the single record a merge would produce, applies the keep rules, builds the merge map, and finds the columns expected to differ |
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
-| `review.js` | Searches and filters the groups, picks the groups a bulk decision applies to, and remembers decisions for undo |
+| `review.js` | Searches and filters the groups, picks the groups a bulk decision applies to, remembers decisions for undo, and says which key presses are shortcuts |
 | `explain.js` | Says which cleaned values tied the records of a group, and writes the Markdown summary with every value from the file escaped |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample button |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the background worker, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the background worker, and the security promises |
 
 ## Want a database that stays clean?
 
@@ -351,16 +372,17 @@ More tools in this series: [Speed-to-Lead Calculator](https://github.com/shenryd
 
 ## More free GTM tools
 
-This is one of seven open source tools in the same series. Each one is free, has no signup, and keeps your data on your machine.
+This is one of eight open source tools in the same series. Each one is free, has no signup, and keeps your data on your machine.
 
 | Tool | What it does | Code |
 |---|---|---|
 | [Speed-to-Lead Calculator](https://seankhenry.com/tools/speed-to-lead-calculator) | How fast your team answers new leads, and what the delay costs. Runs in the browser. | [Source](https://github.com/shenrydev/speed-to-lead-calculator) |
 | [Rev Share and Payout Calculator](https://seankhenry.com/tools/rev-share-payout-calculator) | Partner payouts, tiers, holds and statements from one file. Runs in the browser. | [Source](https://github.com/shenrydev/rev-share-payout-calculator) |
 | [Dedupe CLI](https://seankhenry.com/tools/dedupe-cli) | The duplicate finder as a terminal command, with merge plans and cleaned files. | [Source](https://github.com/shenrydev/Dedupe-CLI) |
-| [GTM Agent Skills](https://seankhenry.com/tools/gtm-agent-skills) | Ten skills that teach a coding agent common RevOps jobs. | [Source](https://github.com/shenrydev/gtm-agent-skills) |
-| [GTM MCP Server](https://seankhenry.com/tools/gtm-mcp-server) | A read-only local MCP server with ten tools for CRM exports. | [Source](https://github.com/shenrydev/GTMMCPserver) |
+| [GTM Agent Skills](https://seankhenry.com/tools/gtm-agent-skills) | Twelve skills that teach a coding agent common RevOps jobs. | [Source](https://github.com/shenrydev/gtm-agent-skills) |
+| [GTM MCP Server](https://seankhenry.com/tools/gtm-mcp-server) | A read-only local MCP server with thirteen tools for CRM exports. | [Source](https://github.com/shenrydev/GTMMCPserver) |
 | [RevOps Plugin for Claude Code](https://seankhenry.com/tools/revops-plugin) | The skills, an analyst agent and the server in one install. | [Source](https://github.com/shenrydev/RevOpspluginforClaudeCode) |
+| [Awesome GTM Engineering](https://seankhenry.com/tools/awesome-gtm-engineering) | A curated list of open source GTM tools, with the license on every entry. | [Source](https://github.com/shenrydev/awesome-gtm-engineering) |
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

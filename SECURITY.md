@@ -12,6 +12,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 - A content security policy in `index.html` sets `default-src 'none'`. The browser itself refuses any network request the page tries to make, including to this project's author.
 - Nothing is saved, on a server or in your browser. Reload the page and the file is gone from it.
 - Review decisions, the undo history, keep rules, the ignore list and the search text are held in the page's memory only. Reload the page and they are gone too. To keep your decisions, download them as a CSV.
+- Keyboard shortcuts are off until you tick "Use keyboard shortcuts". While the box is ticked the page looks at key presses for five letters, `j`, `k`, `m`, `n` and `u`, and acts on those. No key press is recorded, kept or sent, and nothing typed into a text box is read as a shortcut.
 - The download is built in your browser and saved straight to your device.
 - "Copy summary as Markdown" puts a short summary on your clipboard, and only when you press it. The summary holds the file name, counts, row numbers and the cleaned values the first 20 groups matched on. The page writes to the clipboard and never reads it. From there the text goes wherever you paste it.
 - The tool is read only. It has no connection to your CRM and cannot change it.
