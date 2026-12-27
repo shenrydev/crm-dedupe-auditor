@@ -222,6 +222,7 @@
     buildRules();
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
+    byId("size-filter").value = "any";
     byId("filter").value = "all";
     byId("decision-filter").value = "any";
     byId("reason-filter").value = "any";
@@ -1255,12 +1256,13 @@
     byId("health").hidden = total === 0;
   }
 
-  // The groups left after the search box and the three filters.
+  // The groups left after the search box and the four filters.
   function visibleGroups() {
     return window.DedupeReview.filterGroups(state.result.groups, state.rows, {
       confidence: byId("filter").value,
       decision: byId("decision-filter").value,
       reason: byId("reason-filter").value,
+      size: byId("size-filter").value,
       search: byId("search").value,
     });
   }
@@ -1689,7 +1691,7 @@
       renderGroups();
     });
   });
-  ["filter", "decision-filter", "reason-filter"].forEach(function (id) {
+  ["filter", "decision-filter", "reason-filter", "size-filter"].forEach(function (id) {
     byId(id).addEventListener("change", function () {
       state.shown = PAGE;
       renderGroups();

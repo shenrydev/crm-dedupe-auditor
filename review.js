@@ -1,6 +1,7 @@
 // Helps a reviewer work through the groups: narrows the list by search text,
-// match reason, confidence and decision, picks the groups a bulk decision
-// applies to, and remembers decision changes so the last one can be undone.
+// match reason, group size, confidence and decision, picks the groups a bulk
+// decision applies to, and remembers decision changes so the last one can be
+// undone.
 // No dependencies. Works in the browser and in Node.
 
 (function (root) {
@@ -16,6 +17,15 @@
     { value: "name", label: "Name", types: ["name", "closeName", "person"] },
     { value: "website", label: "Website", types: ["website"] },
     { value: "address", label: "Address", types: ["address"] },
+  ];
+
+  // The choices in the "Size" filter: how many records a group holds. A
+  // group always has two or more. max 0 means no upper limit.
+  var SIZES = [
+    { value: "any", label: "Any size", min: 0, max: 0 },
+    { value: "2", label: "2 records", min: 2, max: 2 },
+    { value: "3to5", label: "3 to 5 records", min: 3, max: 5 },
+    { value: "over5", label: "More than 5 records", min: 6, max: 0 },
   ];
 
   // The longest search text that is used, and the most actions kept for undo.
@@ -35,6 +45,14 @@
   function typesFor(reason) {
     for (var i = 0; i < REASONS.length; i++) {
       if (REASONS[i].value === reason) return REASONS[i].types;
+    }
+    return null;
+  }
+
+  // The size choice with this value, or null for "any" and for anything else.
+  function sizeFor(size) {
+    for (var i = 1; i < SIZES.length; i++) {
+      if (SIZES[i].value === size) return SIZES[i];
     }
     return null;
   }
@@ -59,6 +77,7 @@
   // filters.confidence: "all", "strong" or "review".
   // filters.decision: "any", "undecided", "merge" or "not".
   // filters.reason: one of the REASONS values.
+  // filters.size: one of the SIZES values.
   // filters.search: text typed by the reviewer.
   // A filter that is missing or not known lets every group through.
   // Returns the groups that pass, in the order given.
@@ -68,8 +87,10 @@
     var decision = { undecided: "", merge: "merge", not: "not" };
     var wanted = Object.prototype.hasOwnProperty.call(decision, chosen.decision) ? decision[chosen.decision] : null;
     var types = typesFor(chosen.reason);
+    var size = sizeFor(chosen.size);
     var terms = searchTerms(chosen.search);
     return groups.filter(function (group) {
+      if (size !== null && (group.members.length < size.min || (size.max > 0 && group.members.length > size.max))) return false;
       if (confidence !== "" && group.confidence !== confidence) return false;
       if (wanted !== null && group.decision !== wanted) return false;
       if (
@@ -93,6 +114,13 @@
   function bulkTargets(groups) {
     return groups.filter(function (group) {
       return group.confidence === "strong" && group.decision === "";
+    });
+  }
+
+  // How many groups fall under each size choice, in the order of SIZES.
+  function sizeCounts(groups) {
+    return SIZES.map(function (choice) {
+      return filterGroups(groups, null, { size: choice.value }).length;
     });
   }
 
@@ -130,10 +158,12 @@
 
   var api = {
     REASONS: REASONS,
+    SIZES: SIZES,
     MAX_SEARCH: MAX_SEARCH,
     MAX_HISTORY: MAX_HISTORY,
     searchTerms: searchTerms,
     filterGroups: filterGroups,
+    sizeCounts: sizeCounts,
     bulkTargets: bulkTargets,
     createHistory: createHistory,
   };

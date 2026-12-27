@@ -132,7 +132,7 @@ test("the page offers the same reasons, a labelled search box and a count that i
   assert.match(html, /<p id="shown-count" class="help" role="status" hidden><\/p>/);
   // One place decides what is shown, and the list, the count and the downloads all use it.
   assert.equal(app.match(/DedupeReview\.filterGroups\(/g).length, 1);
-  assert.match(app, /function visibleGroups\(\) \{\s*return window\.DedupeReview\.filterGroups\(state\.result\.groups, state\.rows, \{\s*confidence: byId\("filter"\)\.value,\s*decision: byId\("decision-filter"\)\.value,\s*reason: byId\("reason-filter"\)\.value,\s*search: byId\("search"\)\.value,\s*\}\);/);
+  assert.match(app, /function visibleGroups\(\) \{\s*return window\.DedupeReview\.filterGroups\(state\.result\.groups, state\.rows, \{\s*confidence: byId\("filter"\)\.value,\s*decision: byId\("decision-filter"\)\.value,\s*reason: byId\("reason-filter"\)\.value,\s*size: byId\("size-filter"\)\.value,\s*search: byId\("search"\)\.value,\s*\}\);/);
   assert.match(app, /var groups = visibleGroups\(\);[\s\S]*?renderShownCount\(groups\.length\);/);
   // The decisions download still lists every group.
   assert.match(app.match(/function exportDecisions\(\) \{[\s\S]*?\n  \}\n/)[0], /state\.result\.groups\.forEach\(/);
@@ -261,4 +261,44 @@ test("the bulk and undo buttons start switched off, are described, and report wh
   // A button that switches itself off hands the keyboard focus on.
   assert.match(app, /focusFirst\(\["undo", "search"\]\);/);
   assert.match(app, /focusFirst\(\["undo", "bulk-merge", "search"\]\);/);
+});
+
+// A group of the given size, for the size filter.
+const sized = (number, size) => ({ number, key: "g-" + number, confidence: "review", decision: "", reasons: [], members: Array.from({ length: size }, (unused, index) => number * 100 + index) });
+
+test("the size filter keeps groups of 2, of 3 to 5, or of more than 5 records", () => {
+  const groups = [2, 3, 4, 5, 6, 7, 40, 2].map((size, index) => sized(index + 1, size));
+  const by = (size) => numbers(review.filterGroups(groups, [], { size }));
+  assert.deepEqual(by("any"), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(by("2"), [1, 8]);
+  assert.deepEqual(by("3to5"), [2, 3, 4]);
+  assert.deepEqual(by("over5"), [5, 6, 7]);
+  // Every group is under exactly one of the three sizes.
+  assert.deepEqual(review.sizeCounts(groups), [8, 2, 3, 3]);
+  assert.deepEqual(review.SIZES.map((choice) => choice.value), ["any", "2", "3to5", "over5"]);
+});
+
+test("a size that is missing or not known lets every group through", () => {
+  const groups = [2, 4, 9].map((size, index) => sized(index + 1, size));
+  for (const size of [undefined, null, "", "any", "3", "3-5", 2, "__proto__", "constructor", "toString", {}, ["2"]]) {
+    assert.deepEqual(numbers(review.filterGroups(groups, [], { size })), [1, 2, 3], String(size));
+  }
+});
+
+test("the size filter narrows together with the other filters, and the sample holds only pairs", () => {
+  const { groups, rows } = sampleGroups();
+  assert.deepEqual(review.sizeCounts(groups), [8, 8, 0, 0]);
+  assert.deepEqual(numbers(review.filterGroups(groups, rows, { size: "2", reason: "phone" })).length, 2);
+  assert.deepEqual(review.filterGroups(groups, rows, { size: "3to5", reason: "phone" }), []);
+  const mixed = [sized(1, 2), sized(2, 4), sized(3, 4)];
+  mixed[1].confidence = "strong";
+  assert.deepEqual(numbers(review.filterGroups(mixed, [], { size: "3to5", confidence: "strong" })), [2]);
+});
+
+test("the page offers the same sizes, labelled, and a new file starts at any size", () => {
+  const options = [...html.match(/<select id="size-filter">([\s\S]*?)<\/select>/)[1].matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map((found) => ({ value: found[1], label: found[2] }));
+  assert.deepEqual(options, review.SIZES.map((choice) => ({ value: choice.value, label: choice.label })));
+  assert.match(html, /<label for="size-filter">Size<\/label>/);
+  assert.match(app, /\["filter", "decision-filter", "reason-filter", "size-filter"\]\.forEach\(function \(id\) \{\s*byId\(id\)\.addEventListener\("change", function \(\) \{\s*state\.shown = PAGE;\s*renderGroups\(\);/);
+  assert.match(app, /byId\("size-filter"\)\.value = "any";/);
 });
