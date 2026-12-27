@@ -1,7 +1,7 @@
 // Helps a reviewer work through the groups: narrows the list by search text,
 // match reason, group size, confidence and decision, picks the groups a bulk
-// decision applies to, and remembers decision changes so the last one can be
-// undone.
+// decision applies to, remembers decision changes so the last one can be
+// undone, and reads the keyboard shortcuts.
 // No dependencies. Works in the browser and in Node.
 
 (function (root) {
@@ -27,6 +27,21 @@
     { value: "3to5", label: "3 to 5 records", min: 3, max: 5 },
     { value: "over5", label: "More than 5 records", min: 6, max: 0 },
   ];
+
+  // The keyboard shortcuts for working through the groups. One plain letter
+  // each. The page listens for them only while the reviewer has them on.
+  var SHORTCUTS = [
+    { key: "j", action: "next", label: "Next group" },
+    { key: "k", action: "previous", label: "Previous group" },
+    { key: "m", action: "merge", label: "Merge" },
+    { key: "n", action: "not", label: "Not a duplicate" },
+    { key: "u", action: "undecided", label: "Undecided" },
+  ];
+  // Where a typed letter belongs to the control and is never a shortcut: a
+  // text box, and a picker, which jumps to the choice that starts with it.
+  var TYPING_TAGS = ["input", "textarea", "select"];
+  // An input that takes no typed text, so a letter pressed on it is free.
+  var FREE_INPUTS = ["radio", "checkbox"];
 
   // The longest search text that is used, and the most actions kept for undo.
   var MAX_SEARCH = 200;
@@ -124,6 +139,38 @@
     });
   }
 
+  // Which shortcut a key press stands for, or "" for none.
+  // press: { key, ctrlKey, altKey, metaKey, repeat } as the browser reports it.
+  // target: { tag, type, editable } for the control that has the focus.
+  // A letter typed into a text box or a picker is left to that control. So is
+  // any press with Ctrl, Alt or the command key held, which belongs to the
+  // browser, and a key that is held down.
+  function shortcutFor(press, target) {
+    if (!press || typeof press.key !== "string" || press.key.length !== 1) return "";
+    if (press.ctrlKey || press.altKey || press.metaKey || press.repeat) return "";
+    var at = target || {};
+    var tag = typeof at.tag === "string" ? at.tag.toLowerCase() : "";
+    var type = typeof at.type === "string" ? at.type.toLowerCase() : "";
+    if (at.editable) return "";
+    if (TYPING_TAGS.indexOf(tag) !== -1 && !(tag === "input" && FREE_INPUTS.indexOf(type) !== -1)) return "";
+    var key = press.key.toLowerCase();
+    for (var i = 0; i < SHORTCUTS.length; i++) {
+      if (SHORTCUTS[i].key === key) return SHORTCUTS[i].action;
+    }
+    return "";
+  }
+
+  // The position to move to in a list of count groups. current is the
+  // position now, or -1 for none, which starts at the first group. direction
+  // is 1 for next and -1 for previous. The list does not wrap around: at an
+  // end the position stays. Returns -1 when the list is empty.
+  function step(current, count, direction) {
+    if (!(count > 0)) return -1;
+    if (!(current >= 0) || current >= count) return 0;
+    var next = current + (direction < 0 ? -1 : 1);
+    return next < 0 ? 0 : next >= count ? count - 1 : next;
+  }
+
   // Remembers decision changes, newest last, so they can be taken back one
   // action at a time. An action is one click: a single decision, a bulk mark,
   // or a decisions file loaded. Only the group's rows and the decision before
@@ -159,11 +206,14 @@
   var api = {
     REASONS: REASONS,
     SIZES: SIZES,
+    SHORTCUTS: SHORTCUTS,
     MAX_SEARCH: MAX_SEARCH,
     MAX_HISTORY: MAX_HISTORY,
     searchTerms: searchTerms,
     filterGroups: filterGroups,
     sizeCounts: sizeCounts,
+    shortcutFor: shortcutFor,
+    step: step,
     bulkTargets: bulkTargets,
     createHistory: createHistory,
   };

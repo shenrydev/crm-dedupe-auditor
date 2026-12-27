@@ -463,6 +463,19 @@ dd {
   background: var(--bg);
 }
 
+.group:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+kbd {
+  padding: 0 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 0.9em;
+}
+
 .group-head {
   display: flex;
   flex-wrap: wrap;
@@ -855,6 +868,7 @@ input[type="file"]:focus-visible {
   #review-help .help:not(#decision-counts),
   #review-help .error,
   #map-note,
+  #shortcuts-field,
   #decisions-field {
     display: none;
   }

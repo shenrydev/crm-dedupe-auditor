@@ -390,6 +390,18 @@
             marked, a bulk mark, or a decisions file you loaded.
           </p>
           <p id="bulk-status" class="help" role="status"></p>
+          <div class="check" id="shortcuts-field">
+            <input id="shortcuts" type="checkbox" aria-describedby="shortcuts-help" />
+            <label for="shortcuts">Use keyboard shortcuts</label>
+            <p class="help" id="shortcuts-help">
+              With this ticked, press <kbd>j</kbd> for the next group and <kbd>k</kbd> for the
+              previous one. On the group you are on, press <kbd>m</kbd> for "Merge",
+              <kbd>n</kbd> for "Not a duplicate" and <kbd>u</kbd> for "Undecided". The keys do
+              nothing while you type in a text box or use a picker. They are off until you tick
+              the box.
+            </p>
+          </div>
+          <p id="shortcut-status" class="help" role="status"></p>
         </div>
 
         <p id="none" class="help" hidden>No duplicates found on the columns you chose.</p>

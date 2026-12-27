@@ -302,3 +302,73 @@ test("the page offers the same sizes, labelled, and a new file starts at any siz
   assert.match(app, /\["filter", "decision-filter", "reason-filter", "size-filter"\]\.forEach\(function \(id\) \{\s*byId\(id\)\.addEventListener\("change", function \(\) \{\s*state\.shown = PAGE;\s*renderGroups\(\);/);
   assert.match(app, /byId\("size-filter"\)\.value = "any";/);
 });
+
+test("each shortcut is one plain letter, and no two share a key", () => {
+  const keysUsed = review.SHORTCUTS.map((entry) => entry.key);
+  assert.deepEqual(keysUsed, ["j", "k", "m", "n", "u"]);
+  assert.equal(new Set(keysUsed).size, keysUsed.length);
+  assert.deepEqual(review.SHORTCUTS.map((entry) => entry.action), ["next", "previous", "merge", "not", "undecided"]);
+  for (const entry of review.SHORTCUTS) {
+    assert.equal(review.shortcutFor({ key: entry.key }, { tag: "BODY" }), entry.action);
+    assert.equal(review.shortcutFor({ key: entry.key.toUpperCase() }, { tag: "article" }), entry.action);
+    // A radio button or a tick box takes no typed text, so the key is free there.
+    assert.equal(review.shortcutFor({ key: entry.key }, { tag: "INPUT", type: "radio" }), entry.action);
+    assert.equal(review.shortcutFor({ key: entry.key }, { tag: "INPUT", type: "checkbox" }), entry.action);
+    assert.equal(review.shortcutFor({ key: entry.key }, { tag: "BUTTON", type: "button" }), entry.action);
+  }
+});
+
+test("a key typed into a text box or a picker, or with a modifier, is never a shortcut", () => {
+  for (const target of [{ tag: "INPUT", type: "search" }, { tag: "INPUT", type: "text" }, { tag: "INPUT", type: "file" }, { tag: "INPUT" }, { tag: "TEXTAREA" }, { tag: "textarea" }, { tag: "SELECT", type: "select-one" }, { tag: "DIV", editable: true }]) {
+    for (const entry of review.SHORTCUTS) assert.equal(review.shortcutFor({ key: entry.key }, target), "", JSON.stringify(target));
+  }
+  for (const held of ["ctrlKey", "altKey", "metaKey", "repeat"]) {
+    assert.equal(review.shortcutFor({ key: "j", [held]: true }, { tag: "BODY" }), "", held);
+  }
+  // Shift is allowed, so the keys still work with caps lock on.
+  assert.equal(review.shortcutFor({ key: "M", shiftKey: true }, { tag: "BODY" }), "merge");
+  for (const key of ["a", "Enter", "ArrowDown", " ", "jj", "", "__proto__", "constructor", "toString", null, undefined, 7, {}]) {
+    assert.equal(review.shortcutFor({ key }, { tag: "BODY" }), "", String(key));
+  }
+  assert.equal(review.shortcutFor(null, null), "");
+  assert.equal(review.shortcutFor({ key: "j" }), "next");
+  assert.equal(review.shortcutFor({ key: "j" }, { tag: { toString: null } }), "next");
+});
+
+test("moving between groups starts at the first, stops at each end, and never wraps", () => {
+  assert.equal(review.step(-1, 8, 1), 0);
+  assert.equal(review.step(-1, 8, -1), 0);
+  assert.equal(review.step(0, 8, 1), 1);
+  assert.equal(review.step(6, 8, 1), 7);
+  assert.equal(review.step(7, 8, 1), 7);
+  assert.equal(review.step(3, 8, -1), 2);
+  assert.equal(review.step(0, 8, -1), 0);
+  assert.equal(review.step(0, 1, 1), 0);
+  // No groups, or a position that is not one: nowhere to go, or back to the start.
+  assert.equal(review.step(0, 0, 1), -1);
+  assert.equal(review.step(-1, 0, -1), -1);
+  assert.equal(review.step(9, 8, 1), 0);
+  assert.equal(review.step(NaN, 8, 1), 0);
+  assert.equal(review.step(undefined, 8, -1), 0);
+});
+
+test("the shortcuts are off until a labelled box is ticked, and the page lists every key", () => {
+  assert.match(html, /<input id="shortcuts" type="checkbox" aria-describedby="shortcuts-help" \/>\s*<label for="shortcuts">Use keyboard shortcuts<\/label>/);
+  assert.doesNotMatch(html, /<input id="shortcuts"[^>]*checked/);
+  assert.match(html, /<p id="shortcut-status" class="help" role="status"><\/p>/);
+  const help = html.match(/<p class="help" id="shortcuts-help">([\s\S]*?)<\/p>/)[1];
+  assert.deepEqual([...help.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map((found) => found[1]), review.SHORTCUTS.map((entry) => entry.key));
+  // One listener, and it does nothing unless the box is ticked and results are on screen.
+  assert.equal(app.match(/addEventListener\("key/g).length, 1);
+  assert.match(app, /document\.addEventListener\("keydown", function \(event\) \{\s*if \(!byId\("shortcuts"\)\.checked \|\| !state\.result \|\| byId\("results"\)\.hidden\) return;/);
+  assert.match(app, /var action = window\.DedupeReview\.shortcutFor\(event, \{ tag: at\.tagName, type: at\.type, editable: at\.isContentEditable \}\);\s*if \(action === ""\) return;\s*event\.preventDefault\(\);\s*shortcut\(action\);/);
+});
+
+test("a decision made by key presses the group's own button, so it can be undone like a click", () => {
+  const body = app.match(/function shortcut\(action\) \{[\s\S]*?\n  \}\n/)[0];
+  assert.match(body, /byId\("decision-" \+ number \+ "-" \+ \(value \|\| "none"\)\)\.click\(\);/);
+  assert.doesNotMatch(body, /storeDecision|setDecision|decide\(|\.decision = /);
+  // Each card can take the focus and is named by its heading.
+  assert.match(app, /card\.id = "group-" \+ group\.number;\s*card\.tabIndex = -1;\s*card\.setAttribute\("aria-labelledby", "group-title-" \+ group\.number\);/);
+  assert.match(read("style.css"), /\.group:focus \{\s*outline: 2px solid var\(--accent\);/);
+});

@@ -68,6 +68,8 @@
     // The decision changes made so far, so the last action can be undone.
     // Held in the page's memory, like the decisions themselves.
     history: window.DedupeReview.createHistory(),
+    // The number of the group the keyboard shortcuts are on, or 0 for none.
+    current: 0,
   };
   var count = new Intl.NumberFormat("en-US");
 
@@ -223,6 +225,8 @@
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("size-filter").value = "any";
+    state.current = 0;
+    byId("shortcut-status").textContent = "";
     byId("filter").value = "all";
     byId("decision-filter").value = "any";
     byId("reason-filter").value = "any";
@@ -1339,8 +1343,14 @@
 
     groups.slice(0, state.shown).forEach(function (group) {
       var card = make("article", "group");
+      // The keyboard shortcuts move the focus from one card to the next.
+      card.id = "group-" + group.number;
+      card.tabIndex = -1;
+      card.setAttribute("aria-labelledby", "group-title-" + group.number);
       var head = make("div", "group-head");
-      head.appendChild(make("h3", "", "Group " + group.number + ": " + group.members.length + " records"));
+      var title = make("h3", "", "Group " + group.number + ": " + group.members.length + " records");
+      title.id = "group-title-" + group.number;
+      head.appendChild(title);
       head.appendChild(
         make("span", "badge badge-" + group.confidence, group.confidence === "strong" ? "Strong match" : "Needs review"),
       );
@@ -1438,6 +1448,55 @@
     var left = groups.length - state.shown;
     more.hidden = left <= 0;
     more.textContent = "Show " + Math.min(PAGE, left) + " more groups (" + count.format(left) + " left)";
+  }
+
+  // The card the keyboard shortcuts act on: the one holding the focus, or
+  // the one last moved to.
+  function currentCard() {
+    var active = document.activeElement;
+    var card = active && active.closest ? active.closest("article.group") : null;
+    return card || (state.current ? byId("group-" + state.current) : null);
+  }
+
+  // Carries out one keyboard shortcut. "next" and "previous" move the focus
+  // through the groups shown, bringing in the next page of the list when it
+  // is needed. The other three press the decision button of the group the
+  // focus is on, so a decision made by key takes the same path as a click.
+  function shortcut(action) {
+    var status = byId("shortcut-status");
+    var groups = visibleGroups();
+    if (groups.length === 0) {
+      status.textContent = "No groups are shown.";
+      return;
+    }
+    var card = currentCard();
+    var number = card ? Number(card.id.slice("group-".length)) : 0;
+    var at = -1;
+    for (var i = 0; i < groups.length; i++) {
+      if (groups[i].number === number) at = i;
+    }
+    if (action === "next" || action === "previous") {
+      var to = window.DedupeReview.step(at, groups.length, action === "next" ? 1 : -1);
+      if (to >= state.shown) {
+        state.shown += PAGE;
+        renderGroups();
+      }
+      state.current = groups[to].number;
+      byId("group-" + state.current).focus();
+      status.textContent =
+        to === at
+          ? "Group " + state.current + " is the " + (action === "next" ? "last" : "first") + " group shown."
+          : "Group " + state.current + ", " + count.format(to + 1) + " of " + count.format(groups.length) + " shown.";
+      return;
+    }
+    if (at === -1) {
+      status.textContent = "Press j to go to a group first.";
+      return;
+    }
+    var value = action === "undecided" ? "" : action;
+    state.current = number;
+    byId("decision-" + number + "-" + (value || "none")).click();
+    status.textContent = "Group " + number + ": " + decisionLabel(groups[at]) + ".";
   }
 
   // The download is built in the browser and saved straight to the device.
@@ -1706,6 +1765,19 @@
   byId("more").addEventListener("click", function () {
     state.shown += PAGE;
     renderGroups();
+  });
+  // Keyboard shortcuts, only while the box is ticked. review.js says which
+  // key presses count, and leaves alone anything typed into a control.
+  document.addEventListener("keydown", function (event) {
+    if (!byId("shortcuts").checked || !state.result || byId("results").hidden) return;
+    var at = event.target || {};
+    var action = window.DedupeReview.shortcutFor(event, { tag: at.tagName, type: at.type, editable: at.isContentEditable });
+    if (action === "") return;
+    event.preventDefault();
+    shortcut(action);
+  });
+  byId("shortcuts").addEventListener("change", function () {
+    byId("shortcut-status").textContent = byId("shortcuts").checked ? "Keyboard shortcuts are on." : "Keyboard shortcuts are off.";
   });
   byId("bulk-merge").addEventListener("click", bulkMerge);
   byId("undo").addEventListener("click", undoDecision);
