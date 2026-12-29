@@ -157,8 +157,29 @@
     var found = match.findDuplicates(ignore.apply(then.records, list).records, ignore.forMatching(options || {}, list));
     var before = identities(then);
     var after = identities(now);
-    var wasThere = new Set(before);
-    var isThere = new Set(after);
+    // How many records carry each identity. With no record ID, exact copies
+    // share one identity, so a count is needed to see a copy added or removed.
+    function tally(list) {
+      var held = new Map();
+      list.forEach(function (who) {
+        held.set(who, (held.get(who) || 0) + 1);
+      });
+      return held;
+    }
+    var wasThere = tally(before);
+    var isThere = tally(after);
+    // Of these records, how many more there are than the other export holds.
+    function surplus(members, own, other) {
+      var extra = 0;
+      tally(
+        members.map(function (member) {
+          return own[member];
+        }),
+      ).forEach(function (held, who) {
+        extra += Math.max(0, held - (other.get(who) || 0));
+      });
+      return extra;
+    }
 
     var groupThen = new Map();
     var thenKeys = found.groups.map(function (group, position) {
@@ -172,20 +193,17 @@
 
     // How many records of an earlier group are not in the newer export.
     function missing(group) {
-      return group.members.filter(function (member) {
-        return !isThere.has(before[member]);
-      }).length;
+      return surplus(group.members, before, isThere);
     }
 
     var counts = { fresh: 0, resolved: 0, changed: 0, same: 0 };
     var touched = new Set();
     var groups = now.groups.map(function (group, position) {
       var earlier = [];
-      var added = 0;
+      var added = surplus(group.members, after, wasThere);
       var key = keys.groupKey(
         group.members.map(function (member) {
           var who = after[member];
-          if (!wasThere.has(who)) added++;
           var held = groupThen.get(who);
           if (held !== undefined && earlier.indexOf(held) === -1) earlier.push(held);
           return who;

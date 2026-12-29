@@ -488,3 +488,31 @@ test("the new files have no long dashes", () => {
     assert.doesNotMatch(read(name), /[\u2013\u2014]/, `${name} has a long dash`);
   }
 });
+
+test("with no record ID, an exact copy added to a group or removed from one is counted", () => {
+  const a = { name: "Acme Tools", phone: "555-010-0101" };
+  const other = { name: "Cedar Row", phone: "555-010-0155" };
+  // Then two copies, now three.
+  let result = pair([a, a, other], [a, a, a, other], {}, false);
+  assert.deepEqual(statuses(result), ["changed"]);
+  assert.deepEqual([result.groups[0].recordsThen, result.groups[0].recordsNow, result.groups[0].added, result.groups[0].gone], [2, 3, 1, 0]);
+  assert.equal(result.direction, "growing");
+  // Then three copies, now two.
+  result = pair([a, a, a, other], [a, a, other], {}, false);
+  assert.deepEqual(statuses(result), ["changed"]);
+  assert.deepEqual([result.groups[0].recordsThen, result.groups[0].recordsNow, result.groups[0].added, result.groups[0].gone], [3, 2, 0, 1]);
+  // Then three copies, now one: the group is resolved and two records are gone.
+  result = pair([a, a, a, other], [a, other], {}, false);
+  assert.deepEqual(result.groups.map((entry) => [entry.status, entry.recordsThen, entry.gone]), [["resolved", 3, 2]]);
+  // The same copies on both sides are unchanged, with nothing added or gone.
+  result = pair([a, a, other], [other, a, a], {}, false);
+  assert.deepEqual(result.groups.map((entry) => [entry.status, entry.added, entry.gone]), [["same", 0, 0]]);
+  // A copy that differs only in how it is written is the same identity.
+  const written = { name: "ACME TOOLS", phone: "(555) 010-0101" };
+  result = pair([a, a], [a, a, written], {}, false);
+  assert.deepEqual([result.groups[0].status, result.groups[0].added, result.groups[0].gone], ["changed", 1, 0]);
+  // With record IDs nothing changes: each record is its own identity.
+  const withIds = [1, 2, 3].map((id) => Object.assign({ id: String(id) }, a));
+  result = pair(withIds.slice(0, 2), withIds, {}, true);
+  assert.deepEqual([result.groups[0].status, result.groups[0].added, result.groups[0].gone], ["changed", 1, 0]);
+});
