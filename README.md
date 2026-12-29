@@ -21,7 +21,8 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Matches street addresses:** "100 Main Street, Suite 200" and "100 main st. #200" are the same address when the postal code or city agrees. A shared address on its own is always "Needs review".
 - **Handles free mailboxes:** tick one box to also match on company email domain. Free mailboxes from public email providers are never treated as a company.
 - **Takes an ignore list:** type the values that should never link two records, such as a shared switchboard number or a generic mailbox. The results say how many values were ignored.
-- **Checks a new list before you import it:** load a second CSV and see which rows are already in the first file, and why.
+- **Matches a second file against the first:** load a lead list next to your contacts, or a list you are about to import, as CSV or .xlsx. Each row is marked "Already in your file" or "New", with every record it matches and why. Download the checked list, or the matched pairs with the record ID from each file.
+- **Shows whether duplicates are growing:** load an earlier export of the same records and see the groups then, the groups now, the new groups and the resolved groups, with a row for each.
 - **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
 - **Previews each merge:** open "Merge preview" in a group to see the one record a merge would produce, field by field. Empty cells are filled from the other rows, and fields where the records disagree are marked as conflicts.
 - **Keeps the conflict count honest:** a record ID is different on every record, so it would be a conflict in every group. Columns like that are found, listed under "Left out of conflicts", and not counted. Tick or untick any column to change the list.
@@ -40,7 +41,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
-Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review. Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge."
+Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review. Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge." Press "Try it with a sample list" in step 4 and 4 of its 8 rows are already in the file, in 5 matched pairs: row 2 of the list matches rows 2 and 4 of the file. Press "Try it with a sample earlier export" in step 5 and the page says "Duplicates are growing: 6 groups in the earlier export, 8 now", with 3 new groups, 1 resolved, 1 changed and 4 unchanged.
 
 ## Use it
 
@@ -132,7 +133,7 @@ Some values are shared by records that are not duplicates: the switchboard numbe
 - A record that holds an ignored value is compared as if that one cell were empty. Its other values still count, so two records that share an ignored phone number and also a name are still grouped, by the name.
 - A full email address only ever stands for an email. Ignoring `info@site.example` leaves the website `site.example` alone. A domain stands for a website or a name, and does not touch email addresses on that domain.
 - The results say "N values ignored". A line that is blank once cleaned, such as `N/A`, or longer than 200 characters cannot be used, and the page says how many of those there were. The list takes up to 200 values.
-- The list holds for the second list in step 4 too.
+- The list holds for the second file in step 4 and the earlier export in step 5 too.
 - Only the comparison changes. The file's cells, the merge preview, the downloads and the data health table show every value as it is in the file. Group keys are made from the records as they are in the file, so a saved decision still fits a group whose rows are the same.
 - The list is held in the page's memory only. It stays while you load another file, and is gone when you reload the page.
 
@@ -148,14 +149,48 @@ Above the groups are four filters and a search box. They narrow the list togethe
 
 Under the filters the page says how many groups are shown, such as "Showing 2 of 8 groups". "Download groups as CSV", "Download merged records" and "Download merge map" cover the groups shown, so clear the search and filters to download everything. "Download decisions" always covers every group.
 
-**Check a new list against the file**
+**Match a second file against the first**
 
-Step 4 on the page takes a second CSV, such as a lead list you are about to import. Its name, website, email, phone, street address, and person columns are found by their headers. Each row is marked "Already in your file" or "New", with the row it matched and the reason. Filter to the new rows and download them.
+Step 4 on the page takes a second file: a lead list next to the contacts in the first file, or a list you are about to import. It can be CSV or .xlsx. Its name, website, email, phone, street address, and person columns are found by their headers. Each row is marked "Already in your file" or "New", with the rows it matched and the reason. Filter to the new rows and download them.
 
 - A row counts as already there when any one value matches. Check the reason before you drop it.
+- "Matches rows" lists every record in the first file the row matches, up to 25. Past that the page says how many more there are.
 - Similar-name matching is not used here. Only exact matches after cleaning.
 - A value on more than 25 records in the first file is ignored, the same as in the main check.
 - Values on the ignore list are left out here too.
+- "Download the checked list" saves `checked-list.csv`: the rows shown, each with its status, the first row it matched, the reason, and all the rows it matched.
+- "Download matched pairs" saves `matched-pairs.csv`: one row for each pair, whatever the filter shows.
+
+| Column | What it holds |
+|---|---|
+| Second file row | Where the row sits in the second file |
+| Second file ID | Its record ID, when you pick "Record ID column in the second file" |
+| First file row | Where the record it matches sits in the first file |
+| First file ID | That record's ID, when a "Record ID column" is picked in step 2 |
+| Why | What the two share, such as "Same phone; Same name" |
+
+- A workbook's first sheet is read. A large second file is read and matched in the background, like the first file.
+
+**Compare with an earlier export**
+
+Step 5 takes an export of the same records taken earlier, such as last quarter's, as CSV or .xlsx. The page finds its duplicate groups with the choices made in step 2 and says which way things are going, such as "Duplicates are growing: 6 groups in the earlier export, 8 now".
+
+| Count | What it means |
+|---|---|
+| Groups then | Duplicate groups in the earlier export |
+| Groups now | Duplicate groups in the file loaded in step 1 |
+| New groups | Groups none of whose records were in a group before |
+| Resolved groups | Earlier groups none of whose records are in a group now |
+
+- A group that holds the same records as before is "Unchanged". A group that gained a record, lost one, or joins two earlier groups is "Changed". It is counted as neither new nor resolved.
+- "Growing" and "shrinking" go by the number of groups. When that is level, they go by the number of records in a group.
+- The table has a row for every group: its status, its number in the results above, the records it held then and now, the rows in each file, and why it matched. The note says how many of its records were not in the earlier export, and how many are no longer in the file. A resolved group with a record no longer in the file was most likely merged. One with every record still there was fixed some other way.
+- The columns chosen in step 2 are found in the earlier export by their headers, capitals ignored. If one is missing, the page names it and compares nothing.
+- The same matching choices are used for both exports: similar names, company email domain, and the ignore list. Change one and the comparison runs again.
+- Pick a "Record ID column" in step 2 and records are told apart by their ID. Without one they are told apart by their cleaned values, so a record edited since the earlier export counts as a different record, and two records with the same cleaned values count as one.
+- Decisions play no part. A group marked "Not a duplicate" is still counted.
+- "Download the comparison" saves `duplicate-trend.csv`: one row for each group shown, with its status, both group keys, the record counts and the rows.
+- The earlier export is dropped when you load another file in step 1. A workbook's first sheet is read. Two large exports are compared in the background.
 
 **Which record to keep**
 
@@ -303,12 +338,14 @@ Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by thi
 - Dates stored as dates come through as day counts, such as `45292`. They are hard to read, and the oldest and newest rules may not read them at all. Format the date column as text before you save, or export CSV.
 - Number formats are not applied. A phone number stored as a number arrives as its digits.
 - Old `.xls` files, password protected workbooks, and `.xlsb` or `.ods` files are not read. Save as .xlsx or CSV.
-- The second list in step 4 and the decisions file must be CSV.
+- A second file in step 4 or an earlier export in step 5 can be a workbook too. Its first sheet is read. The decisions file must be CSV.
 - It needs a current browser. Unpacking relies on a built-in browser feature that older browsers lack. The page says so if it is missing. CSV still works.
 
 **Large files**
 
 A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there, with the ignore list applied. The page says so and keeps responding while it works. The worker is the page's own `worker.js`, running in the same tab on your device. If the browser will not start it, the page does the work itself and says first that it will not respond while it works. An .xlsx workbook is unpacked in the page and, at 20,000 records or more, compared in the worker.
+
+The second file in step 4 and the earlier export in step 5 follow the same rule, in a second copy of the same worker: a CSV file of 2 MB or more is read there, and the matching or the comparison runs there when the two files together hold 20,000 records or more. The same 50 MB and 200,000 record limits hold for each file.
 
 **What it skips on purpose**
 
@@ -355,11 +392,12 @@ node --test
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `review.js` | Searches and filters the groups, picks the groups a bulk decision applies to, remembers decisions for undo, and says which key presses are shortcuts |
 | `explain.js` | Says which cleaned values tied the records of a group, and writes the Markdown summary with every value from the file escaped |
+| `compare.js` | Lists every record of the first file a row of a second file matches, and compares the duplicate groups of two exports: new, resolved, changed and unchanged |
 | `app.js` | Connects the page to the reader and the matching |
-| `sample.js` | Made-up records for the sample button |
+| `sample.js` | Made-up records for the sample buttons: an account list, a lead list, and an earlier export of the accounts |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the background worker, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the second file and its matched pairs, the comparison with an earlier export, the background worker, and the security promises |
 
 ## Want a database that stays clean?
 
