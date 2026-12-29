@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "explain.js", "sample.js", "app.js"];
+const scripts = ["guard.js", "csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "explain.js", "compare.js", "sample.js", "app.js"];
 const html = read("index.html");
 
 test("the page forbids all network requests and unsafe script sinks", () => {
@@ -70,11 +70,23 @@ test("review decisions are held in page memory and nowhere else", () => {
     // Only the page talks to the worker, and decisions are not part of what it sends.
     if (name !== "app.js") assert.doesNotMatch(read(name), /postMessage/, `${name} could pass on data`);
   }
-  // Three messages, each written out in full: the text of a large file to
-  // read, the choices for comparing a file the worker read, and the records
-  // of a file the page read.
-  assert.equal(app.match(/postMessage/g).length, 3);
+  // Three messages for the main file, each written out in full: the text of
+  // a large file to read, the choices for comparing a file the worker read,
+  // and the records of a file the page read.
+  // Three more for a second file or an earlier export, to a second copy of
+  // the same worker: the text of a large file to read, the records of two
+  // files to match, and the records of two exports to compare.
+  assert.equal(app.match(/postMessage/g).length, 6);
   assert.equal(app.match(/worker\.postMessage\(\{/g).length, 3);
+  assert.equal(app.match(/side\.postMessage\(\{/g).length, 3);
+  assert.match(app, /side\.postMessage\(\{ ticket: ticket, text: text, maxRows: MAX_ROWS \}\);/);
+  assert.match(app, /side\.postMessage\(\{ ticket: ticket, base: base, incoming: incoming, options: options \}\);/);
+  assert.match(app, /side\.postMessage\(\{ ticket: ticket, then: then, now: now, options: options \}\);/);
+  // What those carry: the values matched on, record IDs, which rows are in
+  // which group and the matching choices. Nothing about decisions.
+  assert.match(app, /var options = \{ emailDomains: emailDomains\(mapping\(\)\), ignore: state\.ignore\.values \};/);
+  assert.match(app, /groups: groups\.map\(function \(group\) \{\s*return \{ members: group\.members, confidence: group\.confidence \};\s*\}\),/);
+  assert.match(app, /var options = state\.compared;/);
   assert.match(app, /worker\.postMessage\(\{ ticket: ticket, text: text, maxRows: MAX_ROWS \}\);/);
   assert.match(app, /worker\.postMessage\(\{ ticket: ticket, held: true, map: map, options: options, idColumn: idColumn \}\);/);
   assert.match(
@@ -91,7 +103,7 @@ test("review decisions are held in page memory and nowhere else", () => {
 });
 
 test("the logic modules never touch the page", () => {
-  for (const name of ["csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "explain.js"]) {
+  for (const name of ["csv.js", "xlsx.js", "match.js", "keys.js", "ignore.js", "health.js", "merge.js", "breakdown.js", "review.js", "explain.js", "compare.js"]) {
     assert.doesNotMatch(read(name), /\bdocument\b|\bwindow\b|\bnavigator\b/, `${name} reaches for the page`);
   }
 });
@@ -102,7 +114,7 @@ test("scripts never set inline styles, which the policy would block", () => {
 
 test("the sample data uses only reserved example domains and phone numbers", () => {
   require("../sample.js");
-  const text = globalThis.DedupeSample.text + "\n" + globalThis.DedupeSample.incoming.text;
+  const text = globalThis.DedupeSample.text + "\n" + globalThis.DedupeSample.incoming.text + "\n" + globalThis.DedupeSample.earlier.text;
   for (const [domain] of text.matchAll(/(?:[a-z0-9-]+\.)+[a-z]{2,}/gi)) {
     assert.match(domain, /\.example$/i, `${domain} is not a reserved example domain`);
   }
@@ -142,14 +154,26 @@ test("the workbook reader can only turn bytes into rows", () => {
   const app = read("app.js");
   assert.doesNotMatch(app, /limits\s*:/);
   assert.match(app, /DedupeXlsx\.read\(book\.bytes, \{\s*sheetIndex: sheetIndex,\s*maxRows: MAX_ROWS,/);
+  // A second file or an earlier export that is a workbook: the first sheet, under the same row cap.
+  assert.match(app, /DedupeXlsx\.read\(bytes, \{ sheetIndex: 0, maxRows: MAX_ROWS \}\)/);
+  assert.equal(app.match(/DedupeXlsx\.read\(/g).length, 2);
 });
 
 test("every file is checked for size before it is read, and read in the page", () => {
   const app = read("app.js");
+  // Three readers: the first file, a second file or an earlier export (one
+  // reader for both, since either may be a workbook), and a decisions file.
   assert.equal(app.match(/new FileReader\(\)/g).length, 3);
   assert.equal(app.match(/file\.size > MAX_BYTES/g).length, 3);
-  assert.equal(app.match(/readAsArrayBuffer\(file\)/g).length, 1);
-  assert.equal(app.match(/readAsText\(file\)/g).length, 2);
+  assert.equal(app.match(/readAsArrayBuffer\(file\)/g).length, 2);
+  assert.equal(app.match(/readAsText\(file\)/g).length, 1);
+  // Both extra files come in through that one reader and no other way.
+  assert.match(app, /function readSecond\(file, lane, done\) \{\s*if \(!file\) return;\s*if \(file\.size > MAX_BYTES\) \{/);
+  assert.match(app, /readSecond\(file, "cross", loadCross\);/);
+  assert.match(app, /readSecond\(file, "trend", loadTrend\);/);
+  assert.equal(app.match(/readSecond\(/g).length, 3);
+  // Every CSV text is read under the same row cap.
+  for (const call of app.match(/DedupeCsv\.parse\([^;]*;/g)) assert.match(call, /\{ maxRows: MAX_ROWS \}\)/, call);
   assert.doesNotMatch(app, /readAsDataURL|readAsBinaryString/);
 });
 
@@ -352,25 +376,32 @@ test("the page can load one script as a worker, and only worker.js", () => {
   assert.equal(app.match(/createPolicy\(/g).length, 1);
   assert.match(app, /createPolicy\("dedupe-worker", \{\s*createScriptURL: function \(\) \{\s*return "worker\.js";\s*\},\s*\}\)/);
   assert.doesNotMatch(app, /createHTML|createScript\b|"default"/);
+  // One place makes a worker. The main file's worker and the second copy for
+  // steps 4 and 5 both come from it, so both are worker.js.
   assert.equal(app.match(/new Worker\(/g).length, 1);
-  assert.match(app, /new Worker\(workerAddress\(\)\)/);
+  assert.match(app, /function newWorker\(\) \{\s*return new Worker\(workerAddress\(\)\);\s*\}/);
+  assert.equal(app.match(/newWorker\(\)/g).length, 3);
+  assert.match(app, /if \(!worker\) worker = newWorker\(\);/);
+  assert.match(app, /side = newWorker\(\);/);
   assert.doesNotMatch(app, /SharedWorker|serviceWorker|importScripts/);
 });
 
 test("the worker only compares: no network, storage, files, or code from text", () => {
   const worker = read("worker.js");
-  // It loads the CSV reader, the matching, the keys and the ignore list, in one line, and nothing else.
+  // It loads the CSV reader, the matching, the keys, the ignore list and the two-file comparison, in one line, and nothing else.
   assert.equal(worker.match(/importScripts/g).length, 1);
-  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js", "ignore\.js"\);$/m);
-  // It answers the page in five fixed ways and talks to no one else.
+  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js", "ignore\.js", "compare\.js"\);$/m);
+  // It answers the page in seven fixed ways and talks to no one else.
   assert.deepEqual(worker.match(/self\.postMessage\(\{[^;]*\}\);/g), [
     "self.postMessage({ ticket: job.ticket, table: { ok: false, message: table.message } });",
     "self.postMessage({ ticket: job.ticket, rows: held.slice(start, start + CHUNK) });",
     "self.postMessage({ ticket: job.ticket, table: { ok: true, headers: table.headers, truncated: table.truncated, count: held.length } });",
     "self.postMessage({ ticket: job.ticket, result: result, keys: keys });",
+    "self.postMessage({ ticket: job.ticket, cross: self.DedupeCompare.check(job.base, job.incoming, job.options) });",
+    "self.postMessage({ ticket: job.ticket, trend: self.DedupeCompare.trend(job.then, job.now, job.options) });",
     "self.postMessage({ ticket: job.ticket, failed: true });",
   ]);
-  assert.equal(worker.match(/postMessage/g).length, 5);
+  assert.equal(worker.match(/postMessage/g).length, 7);
   assert.doesNotMatch(worker, /MessageChannel|MessagePort|\bclients\b|\bopen\s*\(/);
   assert.doesNotMatch(
     worker,
@@ -437,7 +468,7 @@ function startWorker() {
 test("the worker reads a large CSV file into the same table the page would", () => {
   const { parse } = require("../csv.js");
   const { scope, sent, loaded } = startWorker();
-  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js", "ignore.js"]);
+  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js", "ignore.js", "compare.js"]);
   const lines = ["Account ID;Account Name;Phone;Note"];
   for (let i = 0; i < 12000; i++) lines.push(`A-${i};"Company ${i % 9000}; Inc";555-010-${String(i % 100).padStart(4, "0")};"line one\nline two"`);
   const text = "\ufeff" + lines.join("\r\n");

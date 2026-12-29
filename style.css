@@ -815,6 +815,14 @@ input[type="file"]:focus-visible {
   margin-top: 1rem;
 }
 
+/* Step 5: the one line that says which way the duplicates are going. */
+.trend-verdict {
+  margin: 1.25rem 0 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* The printed summary: numbers, data health, and the groups on screen, on white. */
 @media print {
   :root {
@@ -846,6 +854,10 @@ input[type="file"]:focus-visible {
   #cross-more,
   #cross .field,
   #cross > .help,
+  #trend-more,
+  #trend .field,
+  #trend > .help,
+  #trend-shown,
   .privacy,
   .lede,
   .eyebrow,
@@ -854,6 +866,10 @@ input[type="file"]:focus-visible {
   }
 
   #cross:not(:has(#cross-results:not([hidden]))) {
+    display: none;
+  }
+
+  #trend:not(:has(#trend-results:not([hidden]))) {
     display: none;
   }
 

@@ -1,11 +1,12 @@
 // Reads and compares a large file away from the page, so the page stays usable
-// while it works. It loads the same csv.js, match.js, keys.js and ignore.js the
-// page uses.
-// It is given CSV text or records, sends back rows or groups, and does nothing
-// else: no network, no storage, no files.
+// while it works. It loads the same csv.js, match.js, keys.js, ignore.js and
+// compare.js the page uses.
+// It is given CSV text or records, sends back rows, groups, the matches of a
+// second file or the change since an earlier export, and does nothing else:
+// no network, no storage, no files.
 "use strict";
 
-importScripts("csv.js", "match.js", "keys.js", "ignore.js");
+importScripts("csv.js", "match.js", "keys.js", "ignore.js", "compare.js");
 
 // How many rows go back to the page in one message, so the page takes them in
 // short steps and never stops for long.
@@ -69,10 +70,22 @@ function compare(job) {
   self.postMessage({ ticket: job.ticket, result: result, keys: keys });
 }
 
+// Which records of a second file match records of the first.
+function crossCheck(job) {
+  self.postMessage({ ticket: job.ticket, cross: self.DedupeCompare.check(job.base, job.incoming, job.options) });
+}
+
+// How the duplicate groups changed since an earlier export.
+function trend(job) {
+  self.postMessage({ ticket: job.ticket, trend: self.DedupeCompare.trend(job.then, job.now, job.options) });
+}
+
 self.onmessage = function (event) {
   var job = event.data;
   try {
     if (typeof job.text === "string") readText(job);
+    else if (job.incoming) crossCheck(job);
+    else if (job.then) trend(job);
     else compare(job);
   } catch (error) {
     self.postMessage({ ticket: job.ticket, failed: true });

@@ -2,6 +2,8 @@
 // The file is read with the browser's own file reader. It is never sent anywhere.
 // A large file is handed to worker.js, the page's own background worker, to be
 // read and compared. That is the only place a file's contents ever go.
+// A second file to match against the first, and an earlier export to compare
+// it with, are read and compared the same way, by compare.js.
 // An .xlsx workbook is unpacked by xlsx.js, in this page, the same way.
 (function () {
   "use strict";
@@ -50,6 +52,9 @@
     shown: PAGE,
     cross: null,
     crossShown: PAGE,
+    // The earlier export of step 5, and what the comparison with it found.
+    trend: null,
+    trendShown: PAGE,
     decisions: new Map(),
     // Columns left out of conflicts: the ones found, what the person ticked,
     // and the list that results.
@@ -234,6 +239,10 @@
     byId("mapping").hidden = false;
     byId("cross").hidden = false;
     byId("cross-sample").hidden = !isSample;
+    // An earlier export belongs to the file it was loaded for.
+    clearTrend();
+    byId("trend").hidden = false;
+    byId("trend-sample").hidden = !isSample;
     run(true);
   }
 
@@ -330,10 +339,15 @@
     workerHolds = 0;
   }
 
+  // The one place a worker is made, and it is always worker.js.
+  function newWorker() {
+    return new Worker(workerAddress());
+  }
+
   // True when the worker is running. False when it could not be started.
   function startWorker() {
     try {
-      if (!worker) worker = new Worker(workerAddress());
+      if (!worker) worker = newWorker();
     } catch (error) {
       stopWorker();
       return false;
@@ -362,7 +376,7 @@
     state.workbook = null;
     state.result = null;
     showError("file-error", "");
-    ["mapping", "results", "cross"].forEach(function (id) {
+    ["mapping", "results", "cross", "trend"].forEach(function (id) {
       byId(id).hidden = true;
     });
     byId("file-status").textContent = "Reading " + fileName + " in the background. You can keep using the page.";
@@ -404,6 +418,8 @@
     var ticket = ++pending;
     // Work for an earlier choice is dropped, not left to finish.
     if (workerBusy) stopWorker();
+    cancelSide("cross");
+    cancelSide("trend");
     var map = mapping();
     var used = TYPES.filter(function (type) {
       return map[type] >= 0;
@@ -522,6 +538,7 @@
     renderBreakdown();
     byId("results").hidden = false;
     runCross();
+    runTrend();
     if (moveFocus) byId("step-results").focus({ preventScroll: true });
   }
 
@@ -738,45 +755,266 @@
     run(false);
   }
 
-  // Step 4: a second list, checked against the first file.
-  function loadCross(text, fileName) {
-    var parsed = window.DedupeCsv.parse(text, { maxRows: MAX_ROWS });
-    state.cross = null;
-    if (!parsed.ok) {
-      showError("cross-error", parsed.message);
-      byId("cross-status").textContent = "";
-      byId("cross-results").hidden = true;
+  // Steps 4 and 5 each take one more file. Their large jobs are done in a
+  // second copy of the same worker, so the rows the first copy holds for the
+  // main file are left alone. Each job has a way to be done in the page too,
+  // for when the worker cannot start or fails.
+  var side = null;
+  var sideJobs = new Map();
+  var sideTickets = 0;
+
+  function stopSide() {
+    if (side) side.terminate();
+    side = null;
+  }
+
+  // Does a job in the page. It says so first and lets the message reach the
+  // screen, because the page cannot respond while it works.
+  function sideHere(job) {
+    byId(job.lane.replace("-read", "") + "-status").textContent = "Working in the page. It will not respond for a moment.";
+    requestAnimationFrame(function () {
+      setTimeout(function () {
+        job.done(job.here());
+      }, 0);
+    });
+  }
+
+  function sideBroke(event) {
+    if (event) event.preventDefault();
+    stopSide();
+    var jobs = Array.from(sideJobs.values());
+    sideJobs.clear();
+    jobs.forEach(sideHere);
+  }
+
+  function sideReply(event) {
+    var reply = event.data;
+    var job = sideJobs.get(reply.ticket);
+    if (!job) return;
+    // The rows of a file come back in pieces, then the rest.
+    if (reply.rows) {
+      reply.rows.forEach(function (row) {
+        job.rows.push(row);
+      });
       return;
     }
-    var map = guessColumns(parsed.headers);
+    sideJobs.delete(reply.ticket);
+    var answer = reply.table || reply.cross || reply.trend;
+    if (reply.failed || !answer || (reply.table && reply.table.ok && reply.table.count !== job.rows.length)) {
+      sideHere(job);
+      return;
+    }
+    if (reply.table && reply.table.ok) answer.rows = job.rows;
+    job.done(answer);
+  }
+
+  function sideSend(ticket) {
+    var job = sideJobs.get(ticket);
+    if (!job) return;
+    job.rows = [];
+    try {
+      if (!side) {
+        side = newWorker();
+        side.onmessage = sideReply;
+        side.onerror = sideBroke;
+      }
+      job.send(ticket);
+    } catch (error) {
+      sideBroke(null);
+    }
+  }
+
+  // Drops the job of one kind that is still being worked on, if there is one.
+  // The worker is started again for the jobs of other kinds it had.
+  function cancelSide(lane) {
+    var found = false;
+    sideJobs.forEach(function (job, ticket) {
+      if (job.lane !== lane) return;
+      sideJobs.delete(ticket);
+      found = true;
+    });
+    if (!found) return;
+    stopSide();
+    Array.from(sideJobs.keys()).forEach(sideSend);
+  }
+
+  // lane: what kind of job it is. A newer job of a kind replaces the older one.
+  // send: posts the job to the worker. here: does it in the page instead.
+  // done: is given the answer either way.
+  function sideWork(lane, send, here, done) {
+    cancelSide(lane);
+    var ticket = ++sideTickets;
+    sideJobs.set(ticket, { lane: lane, send: send, here: here, done: done, rows: [] });
+    sideSend(ticket);
+  }
+
+  // Counts the files asked for in steps 4 and 5, so a slow read that is no
+  // longer wanted is dropped when it finishes.
+  var secondLoads = { cross: 0, trend: 0 };
+
+  function secondFailed(lane, message) {
+    showError(lane + "-error", message);
+    byId(lane + "-status").textContent = "";
+    byId(lane + "-results").hidden = true;
+  }
+
+  // Reads the file chosen in step 4 ("cross") or step 5 ("trend"): CSV text or
+  // the first sheet of an .xlsx workbook, under the same size and row limits
+  // as the first file. done is given the table and the file's name.
+  function readSecond(file, lane, done) {
+    if (!file) return;
+    if (file.size > MAX_BYTES) {
+      showError(lane + "-error", "That file is over 50 MB. Export fewer columns or split it, then try again.");
+      return;
+    }
+    var turn = ++secondLoads[lane];
+    cancelSide(lane + "-read");
+    showError(lane + "-error", "");
+    byId(lane + "-status").textContent = "Reading " + file.name + "...";
+    function failed(message) {
+      if (turn === secondLoads[lane]) secondFailed(lane, message);
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      if (turn !== secondLoads[lane]) return;
+      var bytes = new Uint8Array(reader.result);
+      var xlsx = window.DedupeXlsx;
+      if (xlsx && xlsx.looksLikeXlsx(bytes)) {
+        window.DedupeXlsx.read(bytes, { sheetIndex: 0, maxRows: MAX_ROWS })
+          .then(function (result) {
+            if (turn !== secondLoads[lane]) return;
+            if (!result.ok) {
+              failed(result.message);
+              return;
+            }
+            done(window.DedupeCsv.fromRows(result.rows, result.truncated), file.name + (result.sheets.length > 1 ? ', sheet "' + result.sheet + '"' : ""));
+          })
+          .catch(function () {
+            failed("That file could not be read.");
+          });
+        return;
+      }
+      if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+        failed("This browser cannot unpack .xlsx files. Use a current browser, or save the sheet as CSV.");
+        return;
+      }
+      if (xlsx && xlsx.looksLikeOldWorkbook(bytes)) {
+        failed("That looks like an old .xls file or a password protected workbook. Save it as .xlsx or CSV and try again.");
+        return;
+      }
+      var text = decodeText(bytes);
+      function here() {
+        return window.DedupeCsv.parse(text, { maxRows: MAX_ROWS });
+      }
+      function finished(table) {
+        if (turn === secondLoads[lane]) done(table, file.name);
+      }
+      if (file.size < READ_AWAY_FROM || typeof Worker === "undefined") {
+        finished(here());
+        return;
+      }
+      byId(lane + "-status").textContent = "Reading " + file.name + " in the background. You can keep using the page.";
+      sideWork(
+        lane + "-read",
+        function (ticket) {
+          side.postMessage({ ticket: ticket, text: text, maxRows: MAX_ROWS });
+        },
+        here,
+        finished,
+      );
+    };
+    reader.onerror = function () {
+      failed("That file could not be read.");
+    };
+    // The bytes stay in this page. Nothing here can send them anywhere.
+    reader.readAsArrayBuffer(file);
+  }
+
+  // Step 4: a second file, matched against the first.
+  var crossTurn = 0;
+
+  function loadCross(table, fileName) {
+    state.cross = null;
+    crossTurn++;
+    cancelSide("cross");
+    if (!table.ok) {
+      secondFailed("cross", table.message);
+      return;
+    }
+    var map = guessColumns(table.headers);
     var found = TYPES.filter(function (type) {
       return map[type] >= 0;
     });
     if (found.length === 0) {
-      showError("cross-error", "No name, website, email, phone, or street address column was found in that file. Check its header row.");
-      byId("cross-status").textContent = "";
-      byId("cross-results").hidden = true;
+      secondFailed("cross", "No name, website, email, phone, or street address column was found in that file. Check its header row.");
       return;
     }
     showError("cross-error", "");
-    state.cross = { fileName: fileName, headers: parsed.headers, rows: parsed.rows, truncated: parsed.truncated, map: map, found: found };
+    state.cross = {
+      fileName: fileName,
+      headers: table.headers,
+      rows: table.rows,
+      truncated: table.truncated,
+      map: map,
+      found: found,
+      said: fileName + ": " + count.format(table.rows.length) + " rows.",
+    };
     state.crossShown = PAGE;
     byId("cross-filter").value = "all";
-    byId("cross-status").textContent = fileName + ": " + count.format(parsed.rows.length) + " rows.";
+    var ids = byId("cross-id");
+    ids.textContent = "";
+    var noId = make("option", "", "Not used");
+    noId.value = "-1";
+    ids.appendChild(noId);
+    table.headers.forEach(function (header, index) {
+      var option = make("option", "", header);
+      option.value = String(index);
+      ids.appendChild(option);
+    });
+    ids.value = "-1";
+    byId("cross-status").textContent = state.cross.said;
     runCross();
   }
 
   function runCross() {
     var cross = state.cross;
     if (!cross || !state.records) return;
-    // The ignore list holds for the second list too.
-    var ignore = state.ignore.values;
-    cross.result = window.DedupeMatch.crossCheck(
-      window.DedupeIgnore.apply(state.records, ignore).records,
-      window.DedupeIgnore.apply(toRecords(cross.rows, cross.map), ignore).records,
-      window.DedupeIgnore.forMatching({ emailDomains: emailDomains(mapping()) }, ignore),
+    var turn = ++crossTurn;
+    cancelSide("cross");
+    var base = state.records;
+    var incoming = toRecords(cross.rows, cross.map);
+    // The ignore list holds for the second file too.
+    var options = { emailDomains: emailDomains(mapping()), ignore: state.ignore.values };
+    function here() {
+      return window.DedupeCompare.check(base, incoming, options);
+    }
+    function show(result) {
+      if (turn !== crossTurn || cross !== state.cross) return;
+      byId("cross-status").textContent = cross.said;
+      showCross(result);
+    }
+    if (base.length + incoming.length < BUSY_FROM || typeof Worker === "undefined") {
+      show(here());
+      return;
+    }
+    cross.result = null;
+    byId("cross-results").hidden = true;
+    byId("cross-status").textContent =
+      "Matching " + count.format(incoming.length) + " rows against " + count.format(base.length) + " records in the background. You can keep using the page.";
+    sideWork(
+      "cross",
+      function (ticket) {
+        side.postMessage({ ticket: ticket, base: base, incoming: incoming, options: options });
+      },
+      here,
+      show,
     );
-    var stats = cross.result.stats;
+  }
+
+  function showCross(result) {
+    var cross = state.cross;
+    cross.result = result;
+    var stats = result.stats;
     byId("cross-total").textContent = count.format(stats.incoming);
     byId("cross-matched").textContent = count.format(stats.matched);
     byId("cross-fresh").textContent = count.format(stats.fresh);
@@ -790,6 +1028,15 @@
         .join(", ") +
       ". A row counts as already in your file when any of these matches a record there." +
       (cross.truncated ? " Only the first " + count.format(MAX_ROWS) + " rows were read." : "");
+    var more = 0;
+    result.rows.forEach(function (entry) {
+      more += entry.more;
+    });
+    byId("cross-pairs").textContent =
+      plural(stats.pairs, "matched pair", "matched pairs") +
+      ". A pair is one row of the second file and one record of the first file it matches." +
+      (more > 0 ? " " + plural(more, "more match", "more matches") + " past the first " + window.DedupeCompare.MAX_MATCHES + " for a row are not listed." : "");
+    byId("cross-export-pairs").disabled = stats.pairs === 0;
     byId("cross-results").hidden = false;
     renderCross();
   }
@@ -800,6 +1047,17 @@
         return reason.label + ": " + reason.value;
       })
       .join("; ");
+  }
+
+  // The rows of the first file one row of the second matches, as text.
+  function crossRows(entry) {
+    return (
+      entry.matches
+        .map(function (found) {
+          return found.index + 2;
+        })
+        .join(", ") + (entry.more > 0 ? " and " + count.format(entry.more) + " more" : "")
+    );
   }
 
   function visibleCross() {
@@ -813,13 +1071,14 @@
 
   function renderCross() {
     var cross = state.cross;
+    if (!cross || !cross.result) return;
     var columns = [];
     cross.found.forEach(function (type) {
       if (columns.indexOf(cross.map[type]) === -1) columns.push(cross.map[type]);
     });
     var head = byId("cross-head");
     head.textContent = "";
-    ["Row", "Status", "Matches row", "Why"].forEach(function (title) {
+    ["Row", "Status", "Matches rows", "Why"].forEach(function (title) {
       head.appendChild(make("th", "", title));
     });
     columns.forEach(function (column) {
@@ -835,7 +1094,7 @@
       var status = make("td");
       status.appendChild(make("span", entry.matched ? "merge" : "keep", entry.matched ? "Already in your file" : "New"));
       row.appendChild(status);
-      row.appendChild(make("td", "", entry.matched ? String(entry.baseIndex + 2) : ""));
+      row.appendChild(make("td", "", crossRows(entry)));
       row.appendChild(make("td", "", crossWhy(entry)));
       columns.forEach(function (column) {
         row.appendChild(make("td", "", cross.rows[index][column]));
@@ -864,14 +1123,306 @@
   function exportCross() {
     var cross = state.cross;
     if (!cross || !cross.result) return;
-    var rows = [["Status", "Matches row in first file", "Why"].concat(cross.headers)];
+    var rows = [["Status", "Matches row in first file", "Why", "All matching rows in first file"].concat(cross.headers)];
     visibleCross().forEach(function (index) {
       var entry = cross.result.rows[index];
       rows.push(
-        [entry.matched ? "Already in your file" : "New", entry.matched ? entry.baseIndex + 2 : "", crossWhy(entry)].concat(cross.rows[index]),
+        [entry.matched ? "Already in your file" : "New", entry.matched ? entry.baseIndex + 2 : "", crossWhy(entry), crossRows(entry)].concat(cross.rows[index]),
       );
     });
     download(rows, "checked-list.csv");
+  }
+
+  // One row for each matched pair: a row of the second file and a record of
+  // the first file it matches, with the record ID of each when a column for
+  // it is chosen. It covers every matched row, whatever the filter shows.
+  function exportPairs() {
+    var cross = state.cross;
+    if (!cross || !cross.result) return;
+    var firstId = Number(byId("col-id").value);
+    var secondId = Number(byId("cross-id").value);
+    var rows = [["Second file row", "Second file ID", "First file row", "First file ID", "Why"]];
+    cross.result.rows.forEach(function (entry, index) {
+      entry.matches.forEach(function (found) {
+        rows.push([
+          index + 2,
+          secondId >= 0 ? cross.rows[index][secondId] : "",
+          found.index + 2,
+          firstId >= 0 ? state.rows[found.index][firstId] : "",
+          found.why.join("; "),
+        ]);
+      });
+    });
+    download(rows, "matched-pairs.csv");
+  }
+
+  // Step 5: an earlier export of the same records, compared with this one.
+  var trendTurn = 0;
+  var TREND_LABELS = { new: "New", resolved: "Resolved", changed: "Changed", same: "Unchanged" };
+  // The most row numbers listed for one group in the table on the page.
+  var MAX_TREND_ROWS = 10;
+
+  function clearTrend() {
+    state.trend = null;
+    trendTurn++;
+    secondLoads.trend++;
+    cancelSide("trend-read");
+    cancelSide("trend");
+    showError("trend-error", "");
+    byId("trend-status").textContent = "";
+    byId("trend-results").hidden = true;
+  }
+
+  function loadTrend(table, fileName) {
+    state.trend = null;
+    trendTurn++;
+    cancelSide("trend");
+    if (!table.ok) {
+      secondFailed("trend", table.message);
+      return;
+    }
+    showError("trend-error", "");
+    state.trend = {
+      fileName: fileName,
+      headers: table.headers,
+      rows: table.rows,
+      truncated: table.truncated,
+      said: fileName + ": " + count.format(table.rows.length) + " records.",
+    };
+    state.trendShown = PAGE;
+    byId("trend-filter").value = "all";
+    byId("trend-status").textContent = state.trend.said;
+    runTrend();
+  }
+
+  function runTrend() {
+    var trend = state.trend;
+    if (!trend || !state.result) return;
+    var turn = ++trendTurn;
+    cancelSide("trend");
+    trend.result = null;
+    // The columns chosen in step 2 are found in the earlier export by header.
+    var map = mapping();
+    var idColumn = Number(byId("col-id").value);
+    var missing = [];
+    function find(column) {
+      var at = window.DedupeCompare.sameColumn(state.headers, column, trend.headers);
+      var name = '"' + String(state.headers[column]).slice(0, 80) + '"';
+      if (at < 0 && missing.indexOf(name) === -1) missing.push(name);
+      return at;
+    }
+    var thenMap = {};
+    TYPES.forEach(function (type) {
+      thenMap[type] = map[type] >= 0 ? find(map[type]) : -1;
+    });
+    var thenId = idColumn >= 0 ? find(idColumn) : -1;
+    byId("trend-status").textContent = trend.said;
+    if (missing.length > 0) {
+      showError(
+        "trend-error",
+        "The earlier export has no column named " + missing.join(", ") + ". Both exports need the columns chosen in step 2, under the same headers.",
+      );
+      byId("trend-results").hidden = true;
+      return;
+    }
+    showError("trend-error", "");
+    var groups = state.result.groups;
+    var then = {
+      records: toRecords(trend.rows, thenMap),
+      ids:
+        thenId >= 0
+          ? trend.rows.map(function (row) {
+              return row[thenId];
+            })
+          : null,
+    };
+    var now = {
+      records: state.records,
+      ids:
+        idColumn >= 0
+          ? state.rows.map(function (row) {
+              return row[idColumn];
+            })
+          : null,
+      groups: groups.map(function (group) {
+        return { members: group.members, confidence: group.confidence };
+      }),
+    };
+    var options = state.compared;
+    function here() {
+      return window.DedupeCompare.trend(then, now, options);
+    }
+    function show(result) {
+      if (turn !== trendTurn || trend !== state.trend) return;
+      byId("trend-status").textContent = trend.said;
+      trend.result = result;
+      trend.groups = groups;
+      trend.idName = idColumn >= 0 ? state.headers[idColumn] : "";
+      showTrend();
+    }
+    if (trend.rows.length + state.rows.length < BUSY_FROM || typeof Worker === "undefined") {
+      show(here());
+      return;
+    }
+    byId("trend-results").hidden = true;
+    byId("trend-status").textContent =
+      "Comparing with " + count.format(trend.rows.length) + " earlier records in the background. You can keep using the page.";
+    sideWork(
+      "trend",
+      function (ticket) {
+        side.postMessage({ ticket: ticket, then: then, now: now, options: options });
+      },
+      here,
+      show,
+    );
+  }
+
+  function showTrend() {
+    var trend = state.trend;
+    var result = trend.result;
+    var words = { growing: "Duplicates are growing", shrinking: "Duplicates are shrinking", flat: "Duplicates are holding steady" };
+    byId("trend-verdict").textContent =
+      words[result.direction] +
+      ": " +
+      plural(result.then.groups, "group", "groups") +
+      " in the earlier export, " +
+      count.format(result.now.groups) +
+      " now.";
+    byId("trend-then").textContent = count.format(result.then.groups);
+    byId("trend-now").textContent = count.format(result.now.groups);
+    byId("trend-new").textContent = count.format(result.counts.fresh);
+    byId("trend-resolved").textContent = count.format(result.counts.resolved);
+    byId("trend-detail").textContent =
+      "Since the earlier export: " +
+      plural(result.counts.fresh, "new group", "new groups") +
+      ", " +
+      count.format(result.counts.resolved) +
+      " resolved, " +
+      count.format(result.counts.changed) +
+      " changed, " +
+      count.format(result.counts.same) +
+      " unchanged. Records in a duplicate group: " +
+      count.format(result.then.recordsInGroups) +
+      " of " +
+      count.format(result.then.records) +
+      " then, " +
+      count.format(result.now.recordsInGroups) +
+      " of " +
+      count.format(result.now.records) +
+      " now.";
+    byId("trend-basis").textContent =
+      (trend.idName !== ""
+        ? 'Records are told apart by the record ID column "' + trend.idName + '".'
+        : "Records are told apart by the cleaned values they are matched on, so a record edited since the earlier export counts as a different record. Choose a Record ID column in step 2 for a steadier comparison.") +
+      (trend.truncated ? " Only the first " + count.format(MAX_ROWS) + " records of the earlier export were read." : "");
+    byId("trend-results").hidden = false;
+    renderTrend();
+  }
+
+  function visibleTrend() {
+    var filter = byId("trend-filter").value;
+    return state.trend.result.groups.filter(function (entry) {
+      return filter === "all" || entry.status === filter;
+    });
+  }
+
+  // The rows of the earlier export an entry's earlier groups hold.
+  function trendRowsThen(entry) {
+    var rows = [];
+    entry.then.forEach(function (position) {
+      state.trend.result.thenGroups[position].members.forEach(function (member) {
+        rows.push(member + 2);
+      });
+    });
+    return rows;
+  }
+
+  function trendRowsNow(entry) {
+    if (entry.now < 0) return [];
+    return state.trend.groups[entry.now].members.map(function (member) {
+      return member + 2;
+    });
+  }
+
+  function trendNote(entry) {
+    var notes = [];
+    if (entry.then.length > 1) notes.push("Joins " + count.format(entry.then.length) + " earlier groups");
+    if (entry.added > 0) notes.push(plural(entry.added, "record", "records") + " not in the earlier export");
+    if (entry.gone > 0) notes.push(plural(entry.gone, "record", "records") + " no longer in the file");
+    return notes.join(". ");
+  }
+
+  function trendWhy(entry) {
+    if (entry.now >= 0) return why(state.trend.groups[entry.now]);
+    return state.trend.result.thenGroups[entry.then[0]].why.join("; ");
+  }
+
+  function shortList(rows) {
+    return rows.slice(0, MAX_TREND_ROWS).join(", ") + (rows.length > MAX_TREND_ROWS ? " and " + count.format(rows.length - MAX_TREND_ROWS) + " more" : "");
+  }
+
+  function renderTrend() {
+    var trend = state.trend;
+    if (!trend || !trend.result) return;
+    var body = byId("trend-rows");
+    body.textContent = "";
+    var visible = visibleTrend();
+    visible.slice(0, state.trendShown).forEach(function (entry) {
+      var row = make("tr");
+      var status = make("td");
+      status.appendChild(make("span", entry.status === "new" ? "merge" : entry.status === "resolved" ? "keep" : "", TREND_LABELS[entry.status]));
+      row.appendChild(status);
+      row.appendChild(make("td", "", entry.now >= 0 ? String(entry.now + 1) : ""));
+      row.appendChild(make("td", "", entry.then.length > 0 ? count.format(entry.recordsThen) : ""));
+      row.appendChild(make("td", "", entry.now >= 0 ? count.format(entry.recordsNow) : ""));
+      row.appendChild(make("td", "", shortList(trendRowsNow(entry))));
+      row.appendChild(make("td", "", shortList(trendRowsThen(entry))));
+      row.appendChild(make("td", "", trendNote(entry)));
+      row.appendChild(make("td", "", trendWhy(entry)));
+      body.appendChild(row);
+    });
+    byId("trend-shown").textContent =
+      "Showing " + count.format(visible.length) + " of " + plural(trend.result.groups.length, "group", "groups") + ".";
+    var left = visible.length - state.trendShown;
+    byId("trend-more").hidden = left <= 0;
+    byId("trend-more").textContent = "Show " + Math.min(PAGE, left) + " more groups (" + count.format(left) + " left)";
+  }
+
+  // One row for each group shown, in either export.
+  function exportTrend() {
+    var trend = state.trend;
+    if (!trend || !trend.result) return;
+    var rows = [
+      [
+        "Status",
+        "Group now",
+        "Group key now",
+        "Group keys then",
+        "Records then",
+        "Records now",
+        "Rows now",
+        "Rows then",
+        "Records not in the earlier export",
+        "Records no longer in the file",
+        "Why",
+      ],
+    ];
+    visibleTrend().forEach(function (entry) {
+      rows.push([
+        TREND_LABELS[entry.status],
+        entry.now >= 0 ? entry.now + 1 : "",
+        entry.key,
+        entry.thenKeys.join("; "),
+        entry.then.length > 0 ? entry.recordsThen : "",
+        entry.now >= 0 ? entry.recordsNow : "",
+        trendRowsNow(entry).join(", "),
+        trendRowsThen(entry).join(", "),
+        entry.added,
+        entry.gone,
+        trendWhy(entry),
+      ]);
+    });
+    download(rows, "duplicate-trend.csv");
   }
 
   // Marks one record in each group as the one to keep.
@@ -1672,6 +2223,8 @@
     refreshMapNote();
     refreshExpected(mapping());
     renderGroups();
+    // Records are told apart by their ID in the comparison with an earlier export.
+    runTrend();
   });
   byId("decisions-file").addEventListener("change", function (event) {
     var file = event.target.files[0];
@@ -1699,23 +2252,33 @@
   byId("cross-file").addEventListener("change", function (event) {
     var file = event.target.files[0];
     event.target.value = "";
-    if (!file) return;
-    if (file.size > MAX_BYTES) {
-      showError("cross-error", "That file is over 50 MB. Export fewer columns or split it, then try again.");
-      return;
-    }
-    var reader = new FileReader();
-    reader.onload = function () {
-      loadCross(String(reader.result), file.name);
-    };
-    reader.onerror = function () {
-      showError("cross-error", "That file could not be read.");
-    };
-    reader.readAsText(file);
+    readSecond(file, "cross", loadCross);
   });
   byId("cross-sample").addEventListener("click", function () {
-    loadCross(window.DedupeSample.incoming.text, window.DedupeSample.incoming.name);
+    secondLoads.cross++;
+    cancelSide("cross-read");
+    loadCross(window.DedupeCsv.parse(window.DedupeSample.incoming.text, { maxRows: MAX_ROWS }), window.DedupeSample.incoming.name);
   });
+  byId("cross-export-pairs").addEventListener("click", exportPairs);
+  byId("trend-file").addEventListener("change", function (event) {
+    var file = event.target.files[0];
+    event.target.value = "";
+    readSecond(file, "trend", loadTrend);
+  });
+  byId("trend-sample").addEventListener("click", function () {
+    secondLoads.trend++;
+    cancelSide("trend-read");
+    loadTrend(window.DedupeCsv.parse(window.DedupeSample.earlier.text, { maxRows: MAX_ROWS }), window.DedupeSample.earlier.name);
+  });
+  byId("trend-filter").addEventListener("change", function () {
+    state.trendShown = PAGE;
+    renderTrend();
+  });
+  byId("trend-more").addEventListener("click", function () {
+    state.trendShown += PAGE;
+    renderTrend();
+  });
+  byId("trend-export").addEventListener("click", exportTrend);
   byId("cross-filter").addEventListener("change", function () {
     state.crossShown = PAGE;
     renderCross();

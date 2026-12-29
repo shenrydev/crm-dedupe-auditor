@@ -411,14 +411,19 @@
       </section>
 
       <section id="cross" class="panel" aria-labelledby="step-cross" hidden>
-        <h2 id="step-cross">4. Check a new list against this file</h2>
+        <h2 id="step-cross">4. Match a second file against this one</h2>
         <p class="help">
-          Before you import a lead list, see which rows are already in the file above. Columns in
-          the new list are found by their headers. It is read in your browser and never uploaded.
+          Load a second file, such as a lead list next to the contacts above or a list you are
+          about to import, and see which of its rows match a record in the first file. Columns in
+          the second file are found by their headers. It is read in your browser and never uploaded.
         </p>
         <div class="field">
-          <label for="cross-file">New list (CSV)</label>
-          <input id="cross-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
+          <label for="cross-file">Second file (CSV or .xlsx)</label>
+          <input
+            id="cross-file"
+            type="file"
+            accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          />
         </div>
         <div class="actions">
           <button type="button" id="cross-sample" class="button" hidden>Try it with a sample list</button>
@@ -428,7 +433,7 @@
         <div id="cross-results" hidden>
           <dl class="stats">
             <div>
-              <dt>Rows in the new list</dt>
+              <dt>Rows in the second file</dt>
               <dd id="cross-total">0</dd>
             </div>
             <div>
@@ -445,6 +450,7 @@
             </div>
           </dl>
           <p id="cross-columns" class="help"></p>
+          <p id="cross-pairs" class="help" role="status"></p>
           <div class="actions">
             <div class="field inline">
               <label for="cross-filter">Show</label>
@@ -454,7 +460,12 @@
                 <option value="fresh">New only</option>
               </select>
             </div>
+            <div class="field inline">
+              <label for="cross-id">Record ID column in the second file</label>
+              <select id="cross-id"></select>
+            </div>
             <button type="button" id="cross-export" class="button">Download the checked list</button>
+            <button type="button" id="cross-export-pairs" class="button" aria-describedby="cross-pairs">Download matched pairs</button>
           </div>
           <div class="table-wrap">
             <table>
@@ -465,6 +476,83 @@
             </table>
           </div>
           <button type="button" id="cross-more" class="button" hidden>Show more rows</button>
+        </div>
+      </section>
+
+      <section id="trend" class="panel" aria-labelledby="step-trend" hidden>
+        <h2 id="step-trend">5. Compare with an earlier export</h2>
+        <p class="help">
+          Load an export of the same records taken earlier, such as last quarter's, and see whether
+          duplicates are growing. It is compared on the columns chosen in step 2, found in the
+          earlier export by their headers. It is read in your browser and never uploaded.
+        </p>
+        <div class="field">
+          <label for="trend-file">Earlier export (CSV or .xlsx)</label>
+          <input
+            id="trend-file"
+            type="file"
+            accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          />
+        </div>
+        <div class="actions">
+          <button type="button" id="trend-sample" class="button" hidden>Try it with a sample earlier export</button>
+          <span id="trend-status" class="help" role="status"></span>
+        </div>
+        <p id="trend-error" class="error" role="alert" hidden></p>
+        <div id="trend-results" hidden>
+          <p id="trend-verdict" class="trend-verdict" role="status"></p>
+          <dl class="stats">
+            <div>
+              <dt>Groups then</dt>
+              <dd id="trend-then">0</dd>
+            </div>
+            <div>
+              <dt>Groups now</dt>
+              <dd id="trend-now">0</dd>
+            </div>
+            <div>
+              <dt>New groups</dt>
+              <dd id="trend-new">0</dd>
+            </div>
+            <div>
+              <dt>Resolved groups</dt>
+              <dd id="trend-resolved">0</dd>
+            </div>
+          </dl>
+          <p id="trend-detail" class="help"></p>
+          <p id="trend-basis" class="help"></p>
+          <div class="actions">
+            <div class="field inline">
+              <label for="trend-filter">Show</label>
+              <select id="trend-filter">
+                <option value="all">All groups</option>
+                <option value="new">New</option>
+                <option value="resolved">Resolved</option>
+                <option value="changed">Changed</option>
+                <option value="same">Unchanged</option>
+              </select>
+            </div>
+            <button type="button" id="trend-export" class="button">Download the comparison</button>
+          </div>
+          <p id="trend-shown" class="help" role="status"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Status</th>
+                  <th scope="col">Group now</th>
+                  <th scope="col">Records then</th>
+                  <th scope="col">Records now</th>
+                  <th scope="col">Rows now</th>
+                  <th scope="col">Rows then</th>
+                  <th scope="col">Note</th>
+                  <th scope="col">Why</th>
+                </tr>
+              </thead>
+              <tbody id="trend-rows"></tbody>
+            </table>
+          </div>
+          <button type="button" id="trend-more" class="button" hidden>Show more groups</button>
         </div>
       </section>
 
@@ -491,6 +579,7 @@
     <script src="breakdown.js"></script>
     <script src="review.js"></script>
     <script src="explain.js"></script>
+    <script src="compare.js"></script>
     <script src="sample.js"></script>
     <script src="app.js"></script>
   </body>
