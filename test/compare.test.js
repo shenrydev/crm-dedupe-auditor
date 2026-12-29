@@ -278,8 +278,8 @@ test("a group that gains a record, loses one, or joins another is changed, not n
   assert.deepEqual(result.groups[0].then, [0, 1]);
   assert.equal(result.groups[0].thenKeys.length, 2);
   assert.deepEqual([result.groups[0].recordsThen, result.groups[0].recordsNow, result.groups[0].added], [4, 5, 1]);
-  // One fewer group, but more records in groups: by the number of groups it is shrinking.
-  assert.equal(result.direction, "shrinking");
+  // One fewer group, but more records in groups: that is neither growing nor shrinking.
+  assert.equal(result.direction, "mixed");
 });
 
 test("with a record ID an edited record is the same record, and without one it is not", () => {
@@ -515,4 +515,38 @@ test("with no record ID, an exact copy added to a group or removed from one is c
   const withIds = [1, 2, 3].map((id) => Object.assign({ id: String(id) }, a));
   result = pair(withIds.slice(0, 2), withIds, {}, true);
   assert.deepEqual([result.groups[0].status, result.groups[0].added, result.groups[0].gone], ["changed", 1, 0]);
+});
+
+test("when the groups and the records in them move opposite ways, the verdict says both", () => {
+  const a = { id: "1", name: "Acme Tools", phone: "555-010-0101" };
+  const b = { id: "2", name: "Acme Tools Inc", phone: "555-010-0101" };
+  const d = { id: "4", name: "Delta Yard", email: "d@delta.example" };
+  const e = { id: "5", name: "Delta Yard Co", email: "d@delta.example" };
+  const bridge = { id: "6", name: "Acme Tools", email: "d@delta.example" };
+  // Two pairs joined into one group of five: fewer groups, more records in them.
+  let result = pair([a, b, d, e], [a, b, d, e, bridge], {}, true);
+  assert.deepEqual([result.then.groups, result.then.recordsInGroups, result.now.groups, result.now.recordsInGroups], [2, 4, 1, 5]);
+  assert.equal(result.direction, "mixed");
+  let said = compare.verdict(result);
+  assert.equal(said, "Fewer duplicate groups, but more records in them: 2 groups holding 4 records in the earlier export, 1 group holding 5 records now.");
+  assert.doesNotMatch(said, /growing|shrinking|steady/);
+  // The other way round: one group of five split into two pairs.
+  result = pair([a, b, d, e, bridge], [a, b, d, e], {}, true);
+  assert.deepEqual([result.then.groups, result.then.recordsInGroups, result.now.groups, result.now.recordsInGroups], [1, 5, 2, 4]);
+  assert.equal(result.direction, "mixed");
+  said = compare.verdict(result);
+  assert.equal(said, "More duplicate groups, but fewer records in them: 1 group holding 5 records in the earlier export, 2 groups holding 4 records now.");
+  assert.doesNotMatch(said, /growing|shrinking|steady/);
+  // Both moving the same way, or one of them level, keeps the single word.
+  assert.equal(pair([a, b], [a, b, d, e], {}, true).direction, "growing");
+  assert.equal(pair([a, b, d, e], [a, b, d], {}, true).direction, "shrinking");
+  assert.equal(compare.verdict(pair([a, b, d, e], [a, b, d], {}, true)), "Duplicates are shrinking: 2 groups in the earlier export, 1 now.");
+  assert.equal(compare.verdict(pair([a, b], [a, b], {}, true)), "Duplicates are holding steady: 1 group in the earlier export, 1 now.");
+  // The sample reads as it did, and the page writes the sentence with this function.
+  const { now, then, groups } = sample();
+  const sampled = compare.trend({ records: then.records, ids: ids(then) }, { records: now.records, ids: ids(now), groups: slim(groups) }, {});
+  assert.equal(compare.verdict(sampled, (value) => String(value)), "Duplicates are growing: 6 groups in the earlier export, 8 now.");
+  assert.match(app, /byId\("trend-verdict"\)\.textContent = window\.DedupeCompare\.verdict\(result,/);
+  // Counts are written by the function it is given.
+  assert.match(compare.verdict({ direction: "growing", then: { groups: 1200 }, now: { groups: 1300 } }, (value) => value.toLocaleString("en-US")), /1,200 groups .* 1,300 now/);
 });

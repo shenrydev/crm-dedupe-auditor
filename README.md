@@ -183,7 +183,7 @@ Step 5 takes an export of the same records taken earlier, such as last quarter's
 | Resolved groups | Earlier groups none of whose records are in a group now |
 
 - A group that holds the same records as before is "Unchanged". A group that gained a record, lost one, or joins two earlier groups is "Changed". It is counted as neither new nor resolved.
-- "Growing" and "shrinking" go by the number of groups. When that is level, they go by the number of records in a group.
+- "Growing" and "shrinking" go by the number of groups. When that is level, they go by the number of records in a group. When the two move opposite ways, neither word is used and the page says both, such as "Fewer duplicate groups, but more records in them: 2 groups holding 4 records in the earlier export, 1 group holding 5 records now". That happens when two pairs are joined into one group of five by a new record.
 - The table has a row for every group: its status, its number in the results above, the records it held then and now, the rows in each file, and why it matched. The note says how many of its records were not in the earlier export, and how many are no longer in the file. A resolved group with a record no longer in the file was most likely merged. One with every record still there was fixed some other way.
 - The columns chosen in step 2 are found in the earlier export by their headers, capitals ignored. If one is missing, the page names it and compares nothing.
 - The same matching choices are used for both exports: similar names, company email domain, and the ignore list. Change one and the comparison runs again.

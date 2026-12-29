@@ -138,7 +138,8 @@
   //   then, now: { records, groups, strongGroups, recordsInGroups, extraRecords },
   //   counts: { fresh, resolved, changed, same },
   //   direction: "growing", "shrinking" or "flat", by the number of groups
-  //              and, when that is level, by the records in them,
+  //              and, when that is level, by the records in them. "mixed"
+  //              when the groups and the records in them moved opposite ways,
   //   groups: one entry for every group, new ones first:
   //     status: "new"      none of its records were in a group before
   //             "changed"  it shares records with an earlier group but is not the same set
@@ -265,12 +266,17 @@
 
     var was = sizes(then.records.length, found.groups);
     var is = sizes(now.records.length, now.groups);
-    var change = is.groups - was.groups || is.recordsInGroups - was.recordsInGroups;
+    var byGroups = is.groups - was.groups;
+    var byRecords = is.recordsInGroups - was.recordsInGroups;
+    var change = byGroups || byRecords;
+    // Fewer groups holding more records, or more groups holding fewer, is
+    // neither growing nor shrinking, so it is called mixed and both are said.
+    var mixed = (byGroups < 0 && byRecords > 0) || (byGroups > 0 && byRecords < 0);
     return {
       then: was,
       now: is,
       counts: counts,
-      direction: change > 0 ? "growing" : change < 0 ? "shrinking" : "flat",
+      direction: mixed ? "mixed" : change > 0 ? "growing" : change < 0 ? "shrinking" : "flat",
       groups: groups,
       thenGroups: found.groups.map(function (group) {
         return {
@@ -284,7 +290,32 @@
     };
   }
 
-  var api = { check: check, trend: trend, sameColumn: sameColumn, MAX_MATCHES: MAX_MATCHES };
+  // The one sentence that says which way things went. When the number of
+  // groups and the records in them moved opposite ways, it says both and uses
+  // neither "growing" nor "shrinking". number: writes a count, such as 1,200.
+  function verdict(result, number) {
+    var write = typeof number === "function" ? number : String;
+    function groups(size) {
+      return write(size.groups) + (size.groups === 1 ? " group" : " groups");
+    }
+    function holding(size) {
+      return groups(size) + " holding " + write(size.recordsInGroups) + (size.recordsInGroups === 1 ? " record" : " records");
+    }
+    if (result.direction === "mixed")
+      return (
+        (result.now.groups < result.then.groups
+          ? "Fewer duplicate groups, but more records in them: "
+          : "More duplicate groups, but fewer records in them: ") +
+        holding(result.then) +
+        " in the earlier export, " +
+        holding(result.now) +
+        " now."
+      );
+    var words = { growing: "Duplicates are growing", shrinking: "Duplicates are shrinking", flat: "Duplicates are holding steady" };
+    return words[result.direction] + ": " + groups(result.then) + " in the earlier export, " + write(result.now.groups) + " now.";
+  }
+
+  var api = { check: check, trend: trend, verdict: verdict, sameColumn: sameColumn, MAX_MATCHES: MAX_MATCHES };
   if (node) module.exports = api;
   else root.DedupeCompare = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

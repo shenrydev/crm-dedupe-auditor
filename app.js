@@ -1280,14 +1280,9 @@
   function showTrend() {
     var trend = state.trend;
     var result = trend.result;
-    var words = { growing: "Duplicates are growing", shrinking: "Duplicates are shrinking", flat: "Duplicates are holding steady" };
-    byId("trend-verdict").textContent =
-      words[result.direction] +
-      ": " +
-      plural(result.then.groups, "group", "groups") +
-      " in the earlier export, " +
-      count.format(result.now.groups) +
-      " now.";
+    byId("trend-verdict").textContent = window.DedupeCompare.verdict(result, function (value) {
+      return count.format(value);
+    });
     byId("trend-then").textContent = count.format(result.then.groups);
     byId("trend-now").textContent = count.format(result.now.groups);
     byId("trend-new").textContent = count.format(result.counts.fresh);
