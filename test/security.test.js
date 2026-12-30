@@ -83,7 +83,8 @@ test("review decisions are held in page memory and nowhere else", () => {
   assert.match(app, /side\.postMessage\(\{ ticket: ticket, base: base, incoming: incoming, options: options \}\);/);
   assert.match(app, /side\.postMessage\(\{ ticket: ticket, then: then, now: now, options: options \}\);/);
   // What those carry: the values matched on, record IDs, which rows are in
-  // which group and the matching choices. Nothing about decisions.
+  // which group and the matching choices. The records of the main file go with
+  // their full rows, for the fill rates. Nothing about decisions.
   assert.match(app, /var options = \{ emailDomains: emailDomains\(mapping\(\)\), ignore: state\.ignore\.values \};/);
   assert.match(app, /groups: groups\.map\(function \(group\) \{\s*return \{ members: group\.members, confidence: group\.confidence \};\s*\}\),/);
   assert.match(app, /var options = state\.compared;/);
@@ -91,7 +92,7 @@ test("review decisions are held in page memory and nowhere else", () => {
   assert.match(app, /worker\.postMessage\(\{ ticket: ticket, held: true, map: map, options: options, idColumn: idColumn \}\);/);
   assert.match(
     app,
-    /worker\.postMessage\(\{\s*ticket: ticket,\s*records: records,\s*options: options,\s*ids:\s*idColumn >= 0\s*\? state\.rows\.map\(function \(row\) \{\s*return row\[idColumn\];\s*\}\)\s*: null,\s*\}\);/,
+    /worker\.postMessage\(\{\s*ticket: ticket,\s*records: records,\s*options: options,\s*\/\/ Every cell, for the fill rates inside and outside the groups\.\s*rows: state\.rows,\s*columns: state\.headers\.length,\s*ids:\s*idColumn >= 0\s*\? state\.rows\.map\(function \(row\) \{\s*return row\[idColumn\];\s*\}\)\s*: null,\s*\}\);/,
   );
   // What goes with them is the matching choices and nothing about decisions.
   // The ignore list is one of those choices: the values typed in its box.
@@ -388,15 +389,15 @@ test("the page can load one script as a worker, and only worker.js", () => {
 
 test("the worker only compares: no network, storage, files, or code from text", () => {
   const worker = read("worker.js");
-  // It loads the CSV reader, the matching, the keys, the ignore list and the two-file comparison, in one line, and nothing else.
+  // It loads the CSV reader, the matching, the keys, the ignore list, the two-file comparison and the fill counts, in one line, and nothing else.
   assert.equal(worker.match(/importScripts/g).length, 1);
-  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js", "ignore\.js", "compare\.js"\);$/m);
+  assert.match(worker, /^importScripts\("csv\.js", "match\.js", "keys\.js", "ignore\.js", "compare\.js", "health\.js"\);$/m);
   // It answers the page in seven fixed ways and talks to no one else.
   assert.deepEqual(worker.match(/self\.postMessage\(\{[^;]*\}\);/g), [
     "self.postMessage({ ticket: job.ticket, table: { ok: false, message: table.message } });",
     "self.postMessage({ ticket: job.ticket, rows: held.slice(start, start + CHUNK) });",
     "self.postMessage({ ticket: job.ticket, table: { ok: true, headers: table.headers, truncated: table.truncated, count: held.length } });",
-    "self.postMessage({ ticket: job.ticket, result: result, keys: keys });",
+    "self.postMessage({ ticket: job.ticket, result: result, keys: keys, fill: fill });",
     "self.postMessage({ ticket: job.ticket, cross: self.DedupeCompare.check(job.base, job.incoming, job.options) });",
     "self.postMessage({ ticket: job.ticket, trend: self.DedupeCompare.trend(job.then, job.now, job.options) });",
     "self.postMessage({ ticket: job.ticket, failed: true });",
@@ -440,6 +441,20 @@ test("the worker finds the same groups and keys as the page does", () => {
     assert.deepEqual(reply.keys, keys.groupKeys(here.groups, records, parsed.rows, ids ? 0 : -1));
     assert.ok(reply.keys.length > 0);
   });
+  // Sent the rows with the records, as the page does for a large file it read
+  // itself, the worker counts the fill rates the way the page would.
+  const health = require("../health.js");
+  const before = sent.length;
+  scope.onmessage({ data: { ticket: 7, records, options, ids: null, rows: parsed.rows, columns: parsed.headers.length } });
+  const filled = JSON.parse(JSON.stringify(sent[before]));
+  assert.deepEqual(filled.fill, health.fillRates(parsed.rows, parsed.headers.length, match.findDuplicates(records, options).groups));
+  assert.deepEqual([filled.fill.records, filled.fill.inGroups, filled.fill.columns.length], [27, filled.result.stats.recordsInGroups, 10]);
+  // Rows that are not a list, or a column count that is not a number, break nothing.
+  scope.onmessage({ data: { ticket: 8, records, options, ids: null, rows: "x", columns: 10 } });
+  assert.equal(sent[before + 1].fill, null);
+  scope.onmessage({ data: { ticket: 8, records, options, ids: null, rows: parsed.rows, columns: "__proto__" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[before + 2].fill)), { records: 27, inGroups: filled.fill.inGroups, columns: [] });
+  sent.length = before;
   // A job it cannot read is reported, not thrown.
   scope.onmessage({ data: { ticket: 9, records: null, options } });
   assert.deepEqual(JSON.parse(JSON.stringify(sent[2])), { ticket: 9, failed: true });
@@ -468,7 +483,7 @@ function startWorker() {
 test("the worker reads a large CSV file into the same table the page would", () => {
   const { parse } = require("../csv.js");
   const { scope, sent, loaded } = startWorker();
-  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js", "ignore.js", "compare.js"]);
+  assert.deepEqual(loaded, ["csv.js", "match.js", "keys.js", "ignore.js", "compare.js", "health.js"]);
   const lines = ["Account ID;Account Name;Phone;Note"];
   for (let i = 0; i < 12000; i++) lines.push(`A-${i};"Company ${i % 9000}; Inc";555-010-${String(i % 100).padStart(4, "0")};"line one\nline two"`);
   const text = "\ufeff" + lines.join("\r\n");
@@ -520,7 +535,9 @@ test("the worker compares the rows it read and finds what the page would", () =>
   [-1, 0].forEach((idColumn, index) => {
     sent.length = 0;
     scope.onmessage({ data: { ticket: 2 + index, held: true, map, options, idColumn } });
-    assert.deepEqual(sent, [{ ticket: 2 + index, result: here, keys: keys.groupKeys(here.groups, records, parsed.rows, idColumn) }]);
+    // The fill rates come from the rows it holds, counted the way the page counts them.
+    const fill = require("../health.js").fillRates(parsed.rows, parsed.headers.length, here.groups);
+    assert.deepEqual(sent, [{ ticket: 2 + index, result: here, keys: keys.groupKeys(here.groups, records, parsed.rows, idColumn), fill }]);
   });
   // A column position that is not a whole number from 0 up is not used.
   sent.length = 0;
@@ -588,8 +605,9 @@ test("the worker leaves out ignored values the same way the page does, and keeps
   // The keys come from the records as they are in the file, not the emptied copies.
   const made = keys.groupKeys(here.groups, records, parsed.rows, -1);
   assert.deepEqual(sent, [
-    { ticket: 2, result: here, keys: made },
-    { ticket: 3, result: here, keys: made },
+    { ticket: 2, result: here, keys: made, fill: require("../health.js").fillRates(parsed.rows, parsed.headers.length, here.groups) },
+    // Records sent without their rows get no fill rates, and the page counts them itself.
+    { ticket: 3, result: here, keys: made, fill: null },
   ]);
   // A list that is not a list of text changes nothing and breaks nothing.
   const same = JSON.parse(JSON.stringify(plain));

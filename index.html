@@ -265,6 +265,34 @@
           </div>
         </details>
 
+        <details id="fill">
+          <summary>Field fill rates: records in duplicate groups against the rest</summary>
+          <p class="help">
+            For each column, how many records hold a real value, and the share: across the file,
+            among the records in a duplicate group, and among the rest. A blank cell or a
+            placeholder such as "N/A" is not counted as filled. A column that is fuller outside
+            the groups than inside them is one a merge can fill. Every duplicate group found is
+            counted, whatever its decision.
+          </p>
+          <p id="fill-note" class="help" role="status"></p>
+          <div class="actions">
+            <button type="button" id="export-fill" class="button">Download fill rates as CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Column</th>
+                  <th scope="col">All records</th>
+                  <th scope="col">In duplicate groups</th>
+                  <th scope="col">Outside groups</th>
+                </tr>
+              </thead>
+              <tbody id="fill-rows"></tbody>
+            </table>
+          </div>
+        </details>
+
         <details id="breakdown">
           <summary>Duplicates by owner or source</summary>
           <div class="field">

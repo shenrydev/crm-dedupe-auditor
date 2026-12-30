@@ -1,18 +1,21 @@
 // Reads and compares a large file away from the page, so the page stays usable
-// while it works. It loads the same csv.js, match.js, keys.js, ignore.js and
-// compare.js the page uses.
-// It is given CSV text or records, sends back rows, groups, the matches of a
-// second file or the change since an earlier export, and does nothing else:
+// while it works. It loads the same csv.js, match.js, keys.js, ignore.js,
+// compare.js and health.js the page uses.
+// It is given CSV text or records, sends back rows, groups with how full
+// each column is inside and outside them, the matches of a second file or the
+// change since an earlier export, and does nothing else:
 // no network, no storage, no files.
 "use strict";
 
-importScripts("csv.js", "match.js", "keys.js", "ignore.js", "compare.js");
+importScripts("csv.js", "match.js", "keys.js", "ignore.js", "compare.js", "health.js");
 
 // How many rows go back to the page in one message, so the page takes them in
 // short steps and never stops for long.
 var CHUNK = 5000;
 // The rows of the file read last, kept so they need not be sent back to be compared.
 var held = null;
+// How many columns that file has.
+var heldColumns = 0;
 
 // The values to match on, taken from the rows this worker read.
 function toRecords(rows, map) {
@@ -37,6 +40,7 @@ function readText(job) {
     return;
   }
   held = table.rows;
+  heldColumns = table.headers.length;
   for (var start = 0; start < held.length; start += CHUNK) {
     self.postMessage({ ticket: job.ticket, rows: held.slice(start, start + CHUNK) });
   }
@@ -67,7 +71,11 @@ function compare(job) {
       }),
     );
   });
-  self.postMessage({ ticket: job.ticket, result: result, keys: keys });
+  // How full each column is inside the groups and outside them, from the rows
+  // held here or the rows sent with the records. Without rows it is left out.
+  var rows = job.held ? held : job.rows;
+  var fill = Array.isArray(rows) ? self.DedupeHealth.fillRates(rows, job.held ? heldColumns : job.columns, result.groups) : null;
+  self.postMessage({ ticket: job.ticket, result: result, keys: keys, fill: fill });
 }
 
 // Which records of a second file match records of the first.

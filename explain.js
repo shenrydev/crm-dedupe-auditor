@@ -19,6 +19,8 @@
   var MAX_ROWS = 12;
   var MAX_REASONS = 6;
   var MAX_VALUE = 80;
+  // The most columns listed under "Field fill rates" in a summary.
+  var MAX_COLUMNS = 30;
 
   // "2", "2 and 4", "2, 4 and 9".
   function listRows(rows) {
@@ -101,7 +103,7 @@
   }
 
   // The audit as Markdown.
-  // audit: { fileName, rows, truncated, stats, groups, ignored }
+  // audit: { fileName, rows, truncated, stats, groups, ignored, headers, fill }
   //   rows: how many rows were read. stats and groups: from the matching.
   //   ignored: how many values on the ignore list were used.
   // The file name and every matched value come from the file and are escaped.
@@ -176,6 +178,38 @@
       }
     } else {
       out.push("No duplicates found on the columns chosen.", "");
+    }
+    // How full each column is, inside the duplicate groups and outside them.
+    // audit.fill: { records, inGroups, columns: [{ filled, inFilled }] } from
+    // health.js, and audit.headers: the column names. Left out when either is
+    // missing. A header comes from the file and is escaped like any value.
+    var fill = audit.fill;
+    if (fill && Array.isArray(fill.columns) && fill.columns.length > 0 && Array.isArray(audit.headers)) {
+      var outside = fill.records - fill.inGroups;
+      var cell = function (filled, total) {
+        return total > 0 ? number(filled) + " (" + Math.round((filled / total) * 1000) / 10 + "%)" : "no records";
+      };
+      out.push(
+        "## Field fill rates",
+        "",
+        "How many records hold a real value in each column, and the share. The file has " + number(fill.records) + (fill.records === 1 ? " record: " : " records: ") + number(fill.inGroups) + " in a duplicate group and " + number(outside) + " outside. Blank cells and placeholders are not counted as filled.",
+        "",
+        "| Column | All records | In duplicate groups | Outside groups |",
+        "|---|---:|---:|---:|",
+      );
+      fill.columns.slice(0, MAX_COLUMNS).forEach(function (column, index) {
+        out.push(
+          "| " + (e(audit.headers[index]) || "(no header)") +
+            " | " + cell(column.filled, fill.records) +
+            " | " + cell(column.inFilled, fill.inGroups) +
+            " | " + cell(column.filled - column.inFilled, outside) +
+            " |",
+        );
+      });
+      out.push("");
+      if (fill.columns.length > MAX_COLUMNS) {
+        out.push("Showing the first " + number(MAX_COLUMNS) + " of " + number(fill.columns.length) + " columns.", "");
+      }
     }
     out.push("Row numbers count the header as row 1. Matches are suggestions. Look before you merge or delete.", "");
     return out.join("\n");

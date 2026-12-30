@@ -49,6 +49,8 @@
     rows: [],
     truncated: false,
     result: null,
+    // How full each column is, inside the duplicate groups and outside them.
+    fill: null,
     shown: PAGE,
     cross: null,
     crossShown: PAGE,
@@ -471,7 +473,7 @@
       event.data.result.groups.forEach(function (group, index) {
         group.key = event.data.keys[index];
       });
-      finish(event.data.result, map, moveFocus);
+      finish(event.data.result, map, moveFocus, event.data.fill);
     };
     worker.onerror = function (event) {
       event.preventDefault();
@@ -488,6 +490,9 @@
       ticket: ticket,
       records: records,
       options: options,
+      // Every cell, for the fill rates inside and outside the groups.
+      rows: state.rows,
+      columns: state.headers.length,
       ids:
         idColumn >= 0
           ? state.rows.map(function (row) {
@@ -522,8 +527,14 @@
   }
 
   // Step 2 to 3: show what the comparison found.
-  function finish(result, map, moveFocus) {
+  // fill: the fill rates, when the background worker worked them out along
+  // with the groups. Otherwise they are worked out here.
+  function finish(result, map, moveFocus, fill) {
     state.result = result;
+    state.fill =
+      fill && Array.isArray(fill.columns) && fill.columns.length === state.headers.length && fill.records === state.rows.length
+        ? fill
+        : window.DedupeHealth.fillRates(state.rows, state.headers.length, result.groups);
     byId("busy").textContent = "";
     refreshExpected(map);
     // A group keeps its number when the list is filtered.
@@ -536,6 +547,7 @@
     chooseKeepers();
     render();
     renderHealth(map);
+    renderFill();
     renderBreakdown();
     byId("results").hidden = false;
     runCross();
@@ -1711,6 +1723,8 @@
       stats: state.result.stats,
       groups: state.result.groups,
       ignored: state.ignore.values.length,
+      headers: state.headers,
+      fill: state.fill,
     });
     var status = byId("copy-status");
     var fallback = byId("copy-fallback");
@@ -1845,6 +1859,40 @@
       body.appendChild(row);
     });
     byId("health").hidden = total === 0;
+  }
+
+  // "24 (88.9%)", or "no records" when there are none to take a share of.
+  function fillCell(filled, total) {
+    var share = window.DedupeHealth.share(filled, total);
+    return share === null ? "no records" : count.format(filled) + " (" + share + "%)";
+  }
+
+  // How full each column is across the file, among the records in a
+  // duplicate group, and among the rest.
+  function renderFill() {
+    var fill = state.fill;
+    var body = byId("fill-rows");
+    body.textContent = "";
+    byId("fill").hidden = !fill || fill.records === 0;
+    if (!fill) return;
+    var outside = fill.records - fill.inGroups;
+    byId("fill-note").textContent =
+      plural(fill.records, "record", "records") + ": " + count.format(fill.inGroups) + " in a duplicate group, " + count.format(outside) + " outside." +
+      (state.truncated ? " Only the first " + count.format(MAX_ROWS) + " records were read." : "");
+    fill.columns.forEach(function (column, index) {
+      var row = make("tr");
+      row.appendChild(make("th", "", state.headers[index]));
+      row.appendChild(make("td", "", fillCell(column.filled, fill.records)));
+      row.appendChild(make("td", "", fillCell(column.inFilled, fill.inGroups)));
+      row.appendChild(make("td", "", fillCell(column.filled - column.inFilled, outside)));
+      body.appendChild(row);
+    });
+  }
+
+  // One row for each column of the file, with the counts and the shares.
+  function exportFill() {
+    if (!state.result || !state.fill) return;
+    download(window.DedupeHealth.fillTable(state.headers, state.fill), "field-fill-rates.csv");
   }
 
   // The groups left after the search box and the four filters.
@@ -2398,5 +2446,6 @@
   byId("export").addEventListener("click", exportGroups);
   byId("export-merged").addEventListener("click", exportMerged);
   byId("export-map").addEventListener("click", exportMap);
+  byId("export-fill").addEventListener("click", exportFill);
   byId("export-decisions").addEventListener("click", exportDecisions);
 })();

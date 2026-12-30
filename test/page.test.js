@@ -63,6 +63,30 @@ test("every group card says which record is suggested to keep and the rule that 
   assert.equal(app.match(/DedupeMatch\.chooseKeepers\(/g).length, 1);
 });
 
+test("the fill rates table is built as text, downloaded by the one helper, and worked out in the worker for a large file", () => {
+  assert.match(html, /<details id="fill">\s*<summary>Field fill rates: records in duplicate groups against the rest<\/summary>/);
+  assert.doesNotMatch(html, /<details id="fill" open/);
+  assert.match(html, /<button type="button" id="export-fill" class="button">Download fill rates as CSV<\/button>/);
+  assert.match(html, /<th scope="col">Column<\/th>\s*<th scope="col">All records<\/th>\s*<th scope="col">In duplicate groups<\/th>\s*<th scope="col">Outside groups<\/th>/);
+  assert.match(app, /byId\("export-fill"\)\.addEventListener\("click", exportFill\);/);
+  const save = app.match(/function exportFill\(\) \{[\s\S]*?\n  \}\n/)[0];
+  assert.match(save, /download\(window\.DedupeHealth\.fillTable\(state\.headers, state\.fill\), "field-fill-rates\.csv"\);/);
+  assert.doesNotMatch(save, /Blob|serialize/);
+  const show = app.match(/function renderFill\(\) \{[\s\S]*?\n  \}\n/)[0];
+  assert.match(show, /row\.appendChild\(make\("th", "", state\.headers\[index\]\)\);/);
+  // A large file: the worker's answer is used when it fits the file on screen.
+  // Otherwise, and for a small file, the page counts.
+  assert.match(app, /finish\(event\.data\.result, map, moveFocus, event\.data\.fill\);/);
+  assert.match(
+    app,
+    /state\.fill =\s*fill && Array\.isArray\(fill\.columns\) && fill\.columns\.length === state\.headers\.length && fill\.records === state\.rows\.length\s*\? fill\s*: window\.DedupeHealth\.fillRates\(state\.rows, state\.headers\.length, result\.groups\);/,
+  );
+  assert.equal(app.match(/DedupeHealth\.fillRates\(/g).length, 1);
+  const worker = read("worker.js");
+  assert.match(worker, /var rows = job\.held \? held : job\.rows;/);
+  assert.match(worker, /var fill = Array\.isArray\(rows\) \? self\.DedupeHealth\.fillRates\(rows, job\.held \? heldColumns : job\.columns, result\.groups\) : null;/);
+});
+
 test("a new main file lets go of the second file of step 4 and the earlier export of step 5", () => {
   const load = app.match(/function loadTable\(parsed, fileName, isSample\) \{[\s\S]*?\n  \}\n/)[0];
   assert.match(load, /clearCross\(\);\s*clearTrend\(\);[\s\S]*run\(true\);/);

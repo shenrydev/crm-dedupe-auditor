@@ -279,6 +279,95 @@ test("a hostile file name and hostile values cannot add Markdown, HTML, a table 
   assert.equal(explain.markdownSummary({ fileName: "\u0000", rows: 0, stats: { groups: 0, strongGroups: 0, recordsInGroups: 0, extraRecords: 0, shareAffected: 0 }, groups: [] }).split("\n")[0], "# CRM dedupe audit: (no file name)");
 });
 
+// ---- Field fill rates in the summary ----
+
+const health = require("../health.js");
+
+test("the summary lists the fill rate of each column, inside the groups and outside", () => {
+  const result = compare(sample.records, {});
+  const audit = { fileName: "sample-accounts.csv", rows: 27, stats: result.stats, groups: result.groups, ignored: 0 };
+  const fill = health.fillRates(sample.parsed.rows, sample.parsed.headers.length, result.groups);
+  const text = explain.markdownSummary(Object.assign({ headers: sample.parsed.headers, fill }, audit));
+  const lines = text.split("\n");
+  const at = lines.indexOf("## Field fill rates");
+  assert.ok(at > lines.indexOf("## Top groups"));
+  assert.deepEqual(lines.slice(at, at + 9), [
+    "## Field fill rates",
+    "",
+    "How many records hold a real value in each column, and the share. The file has 27 records: 16 in a duplicate group and 11 outside. Blank cells and placeholders are not counted as filled.",
+    "",
+    "| Column | All records | In duplicate groups | Outside groups |",
+    "|---|---:|---:|---:|",
+    "| Account ID | 27 (100%) | 16 (100%) | 11 (100%) |",
+    "| Account Name | 25 (92.6%) | 16 (100%) | 9 (81.8%) |",
+    "| Website | 21 (77.8%) | 14 (87.5%) | 7 (63.6%) |",
+  ]);
+  assert.ok(lines.includes("| Billing Email | 19 (70.4%) | 12 (75%) | 7 (63.6%) |"));
+  assert.equal(lines.filter((line) => /\(\d+(\.\d)?%\) \|$/.test(line)).length, 10);
+  // The closing note is still the last line.
+  assert.equal(lines[lines.length - 2], "Row numbers count the header as row 1. Matches are suggestions. Look before you merge or delete.");
+  // Without the fill rates or the headers the summary is what it was before.
+  const before = explain.markdownSummary(audit);
+  assert.doesNotMatch(before, /Field fill rates/);
+  assert.equal(explain.markdownSummary(Object.assign({ fill }, audit)), before);
+  assert.equal(explain.markdownSummary(Object.assign({ headers: sample.parsed.headers }, audit)), before);
+  assert.equal(explain.markdownSummary(Object.assign({ headers: sample.parsed.headers, fill: { records: 27, inGroups: 16, columns: [] } }, audit)), before);
+  assert.equal(explain.markdownSummary(Object.assign({ headers: sample.parsed.headers, fill: { columns: "x" } }, audit)), before);
+  assert.equal(text.replace(/## Field fill rates[\s\S]*?(?=Row numbers count)/, ""), before);
+});
+
+test("the fill rates in the summary say so when there is nothing to take a share of, and stop at 30 columns", () => {
+  const stats = { groups: 0, strongGroups: 0, recordsInGroups: 0, extraRecords: 0, shareAffected: 0 };
+  const none = explain.markdownSummary({ fileName: "a.csv", rows: 2, stats, groups: [], headers: ["Name"], fill: health.fillRates([["a"], [""]], 1, []) });
+  assert.ok(none.split("\n").includes("| Name | 1 (50%) | no records | 1 (50%) |"));
+  const one = explain.markdownSummary({ fileName: "a.csv", rows: 1, stats, groups: [], headers: ["Name"], fill: health.fillRates([["a"]], 1, [{ members: [0] }]) });
+  assert.match(one, /The file has 1 record: 1 in a duplicate group and 0 outside\./);
+  assert.ok(one.split("\n").includes("| Name | 1 (100%) | 1 (100%) | no records |"));
+  const headers = Array.from({ length: 45 }, (unused, index) => "Column " + (index + 1));
+  const wide = explain.markdownSummary({ fileName: "a.csv", rows: 1, stats, groups: [], headers, fill: health.fillRates([headers], 45, []) });
+  const rows = wide.split("\n").filter((line) => line.startsWith("| Column "));
+  assert.equal(rows.length, 31);
+  assert.equal(rows[30], "| Column 30 | 1 (100%) | no records | 1 (100%) |");
+  assert.ok(wide.split("\n").includes("Showing the first 30 of 45 columns."));
+  // Large counts are written with separators, like the rest of the summary.
+  const big = explain.markdownSummary({ fileName: "a.csv", rows: 200000, stats, groups: [], headers: ["Name"], fill: { records: 200000, inGroups: 20000, columns: [{ filled: 150000, inFilled: 12345 }] } });
+  assert.ok(big.split("\n").includes("| Name | 150,000 (75%) | 12,345 (61.7%) | 137,655 (76.5%) |"));
+});
+
+test("a hostile header cannot add Markdown, HTML, a table cell, a line or a live link to the fill rates", () => {
+  const nasty = [
+    "**bold** _em_ `code`",
+    "[click](https://evil.example)",
+    "<img src=x onerror=alert(1)>",
+    "a | b | c",
+    "line\n# heading\n\n| new | table |\n|---|---|",
+    "www.evil.example",
+    "\u202eflipped\u2066 text\u0007",
+    "x".repeat(500),
+    "",
+    null,
+  ];
+  const stats = { groups: 0, strongGroups: 0, recordsInGroups: 0, extraRecords: 0, shareAffected: 0 };
+  const fill = health.fillRates([nasty.map(() => "v")], nasty.length, []);
+  const text = explain.markdownSummary({ fileName: "a.csv", rows: 1, stats, groups: [], headers: nasty, fill });
+  const lines = text.split("\n");
+  assert.equal(lines.filter((line) => line.startsWith("# ")).length, 1);
+  assert.deepEqual(lines.filter((line) => line.startsWith("## ")), ["## Field fill rates"]);
+  const rows = lines.filter((line) => line.endsWith("| 1 (100%) | no records | 1 (100%) |"));
+  assert.equal(rows.length, nasty.length);
+  // Every row has exactly its four cells: no unescaped pipe came from a header.
+  rows.forEach((line) => assert.equal(line.replace(/\\\\/g, "").replace(/\\\|/g, "").split("|").length, 6, line));
+  nasty.slice(0, 7).forEach((value) => assert.ok(rows.includes("| " + explain.escapeMarkdown(value) + " | 1 (100%) | no records | 1 (100%) |"), value));
+  assert.ok(rows.includes("| " + "x".repeat(77) + "... | 1 (100%) | no records | 1 (100%) |"));
+  assert.equal(rows.filter((line) => line.startsWith("| (no header) |")).length, 2);
+  assert.doesNotMatch(text, /<|>/);
+  assert.doesNotMatch(text, /(^|[^\\])\b(https?|ftp|mailto):/i);
+  assert.doesNotMatch(text, /\bwww\./i);
+  assert.doesNotMatch(text, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+  // Odd counts never throw.
+  explain.markdownSummary({ fileName: "a.csv", rows: 1, stats, groups: [], headers: ["A"], fill: { records: "x", inGroups: null, columns: [{}, null && {}] .filter(Boolean) } });
+});
+
 test("the copy button writes the summary to the clipboard, never reads it, and has a visible fallback", () => {
   assert.match(html, /<button type="button" id="copy-summary" class="button" aria-describedby="copy-status">Copy summary as Markdown<\/button>/);
   assert.match(html, /<p id="copy-status" class="help" role="status"><\/p>/);
@@ -295,6 +384,8 @@ test("the copy button writes the summary to the clipboard, never reads it, and h
   });
   // The text comes from the one function that escapes, and goes nowhere else.
   assert.equal(app.match(/DedupeExplain\.markdownSummary\(/g).length, 1);
+  // It is given the headers and the fill rates the page already holds.
+  assert.match(app, /ignored: state\.ignore\.values\.length,\s*headers: state\.headers,\s*fill: state\.fill,\s*\}\);/);
   const body = app.match(/function copySummary\(\) \{[\s\S]*?\n  \}\n/)[0];
   assert.match(body, /byId\("copy-text"\)\.value = text;/);
   assert.doesNotMatch(body, /postMessage|Blob|download|location/);
