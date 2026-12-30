@@ -1596,6 +1596,7 @@
     status.textContent =
       "Restored " + plural(found.restored.length, "decision", "decisions") + " from " + fileName + ". " +
       plural(found.unmatched, "key", "keys") + " in the file matched no group here." +
+      window.DedupeKeys.unmatchedHint(found.unmatched, Number(byId("col-id").value) >= 0) +
       (read.notUnderstood > 0
         ? " " + plural(read.notUnderstood, "other decision was", "other decisions were") + " not understood and ignored."
         : "") +

@@ -216,3 +216,40 @@ test("a decisions file with 200,000 rows is read and matched quickly", () => {
   assert.equal(read.notUnderstood, 66666);
   assert.equal(result.restored.length + result.unmatched, read.decisions.size);
 });
+
+test("a decisions file saved with a record ID column restores nothing until the same column is picked, and the page says how to fix it", () => {
+  const match = require("../match.js");
+  const { parse } = require("../csv.js");
+  require("../sample.js");
+  const parsed = parse(globalThis.DedupeSample.text);
+  const map = Object.assign(match.guessColumns(parsed.headers), match.guessAddressColumns(parsed.headers));
+  const records = parsed.rows.map((row) => {
+    const record = {};
+    Object.keys(map).forEach((type) => {
+      if (map[type] >= 0) record[type] = row[map[type]];
+    });
+    return record;
+  });
+  const groups = match.findDuplicates(records, {}).groups;
+  const withId = keys.groupKeys(groups, records, parsed.rows, 0);
+  const without = keys.groupKeys(groups, records, parsed.rows, -1);
+  assert.ok(groups.length > 0);
+  // Saved with the Account ID column picked, every group marked "Merge".
+  const saved = new Map(withId.map((key) => [key, "merge"]));
+  // After a reload the picker is back on "Not used": nothing fits.
+  const after = keys.matchDecisions(groups.map((group, index) => ({ key: without[index] })), saved);
+  assert.deepEqual([after.restored.length, after.unmatched], [0, groups.length]);
+  const hint = keys.unmatchedHint(after.unmatched, false);
+  assert.equal(hint, " If the file was saved with a Record ID column picked, pick the same Record ID column in step 2 and load the file again.");
+  // With the column picked again they all fit and there is nothing to say.
+  const again = keys.matchDecisions(groups.map((group, index) => ({ key: withId[index] })), saved);
+  assert.deepEqual([again.restored.length, again.unmatched], [groups.length, 0]);
+  assert.equal(keys.unmatchedHint(again.unmatched, true), "");
+  // A column is picked now and keys still do not fit: the file may have been saved with another, or none.
+  assert.match(keys.unmatchedHint(3, true), /^ Keys are made from the Record ID column\. If the file was saved with another Record ID column, or with none, choose the same in step 2 and load the file again\.$/);
+  // Odd counts say nothing and throw nothing.
+  [0, -1, NaN, undefined, null, "x"].forEach((odd) => assert.equal(keys.unmatchedHint(odd, false), ""));
+  // The page adds it to the status line under "Load decisions".
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "app.js"), "utf8");
+  assert.match(app, /" in the file matched no group here\." \+\s*window\.DedupeKeys\.unmatchedHint\(found\.unmatched, Number\(byId\("col-id"\)\.value\) >= 0\) \+/);
+});

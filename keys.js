@@ -133,7 +133,21 @@
     return { restored: restored, unmatched: decisions.size - used.size };
   }
 
-  var api = { hash: hash, groupKey: groupKey, identity: identity, groupKeys: groupKeys, readDecisions: readDecisions, matchDecisions: matchDecisions };
+  // What to say when keys in a decisions file matched no group. The usual
+  // cause is the Record ID column: a key is made from the record IDs when one
+  // is picked and from the cleaned values when none is, and the picker starts
+  // at "Not used" each time a file is loaded.
+  // unmatched: how many keys matched no group. hasId: whether a Record ID
+  //   column is picked now.
+  // Returns one sentence with a space in front, or "" when every key matched.
+  function unmatchedHint(unmatched, hasId) {
+    if (!(unmatched > 0)) return "";
+    return hasId
+      ? " Keys are made from the Record ID column. If the file was saved with another Record ID column, or with none, choose the same in step 2 and load the file again."
+      : " If the file was saved with a Record ID column picked, pick the same Record ID column in step 2 and load the file again.";
+  }
+
+  var api = { hash: hash, groupKey: groupKey, identity: identity, groupKeys: groupKeys, readDecisions: readDecisions, matchDecisions: matchDecisions, unmatchedHint: unmatchedHint };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DedupeKeys = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
