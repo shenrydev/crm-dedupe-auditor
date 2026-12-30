@@ -6,7 +6,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 
 **[Try the live demo](https://shenrydev.github.io/crm-dedupe-auditor/)**
 
-[![The auditor results on its sample file with two values ignored: 7 duplicate groups, the search and filters, the copy summary button, the bulk merge button, and one group with "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
+[![The auditor results on its sample file with two values ignored: 6 duplicate groups holding 12 records, the search and filters, the copy summary button, the bulk merge button, and one group with its suggested record to keep explained and "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
 
 ## What it does
 
@@ -15,7 +15,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Matches the way a person would:** "Harbor & Pine Logistics" and "Harbor and Pine Logistics, Inc." are the same company. So are `https://www.site.example/contact` and `site.example`, and `(555) 010-0101` and `555.010.0101`.
 - **Shows why:** every group lists what its records share. Open "Why these matched" in a group to see the cleaned values that tied its records and the rows each value is on, such as "Same phone 5550100105 on rows 6 and 11".
 - **Sorts by confidence:** "Strong match" for groups you can merge with a quick look, "Needs review" for the ones that need a person.
-- **Suggests which record to keep:** the most complete one, the oldest, or the newest. Every other record in the group is marked "Merge into row N".
+- **Suggests which record to keep, and says why:** the most complete one, the oldest, or the newest. Every other record in the group is marked "Merge into row N". Each group says which rule picked its record and the numbers behind it, such as "Most filled cells: 10 of 10, against 9 on row 4", and says so when a tie went to the first record or a date could not be read.
 - **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
 - **Matches people, not just companies:** pick first name, last name, and company to find the same person at the same company in a contact or lead list.
 - **Matches street addresses:** "100 Main Street, Suite 200" and "100 main st. #200" are the same address when the postal code or city agrees. A shared address on its own is always "Needs review".
@@ -24,6 +24,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Matches a second file against the first:** load a lead list next to your contacts, or a list you are about to import, as CSV or .xlsx. Each row is marked "Already in your file" or "New", with every record it matches and why. Download the checked list, or the matched pairs with the record ID from each file.
 - **Shows whether duplicates are growing:** load an earlier export of the same records and see the groups then, the groups now, the new groups and the resolved groups, with a row for each.
 - **Grades your data:** a data health table shows how full each column is, how many placeholders it holds, and how many emails, phones, and websites cannot be used.
+- **Reports field fill rates:** for every column, how many records hold a real value and the share, across the file, among the records in a duplicate group, and among the rest. It is a table on the page, a section of the Markdown summary, and a CSV download.
 - **Previews each merge:** open "Merge preview" in a group to see the one record a merge would produce, field by field. Empty cells are filled from the other rows, and fields where the records disagree are marked as conflicts.
 - **Keeps the conflict count honest:** a record ID is different on every record, so it would be a conflict in every group. Columns like that are found, listed under "Left out of conflicts", and not counted. Tick or untick any column to change the list.
 - **Records your decisions:** mark each group "Merge" or "Not a duplicate". See the counts, filter the list by decision, and download the decisions.
@@ -35,13 +36,13 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, suggested action, group key, and your decision.
 - **Lets you set keep rules:** for any column, choose the longest value, the newest or oldest record's value, the most common value, or the first one filled in. The merge preview and the merged records follow the rules.
 - **Exports the merged records:** download one row for each group with the merged values and a list of the fields in conflict.
-- **Exports a merge map:** pick the record ID column and download one row for each record to merge away, with the ID of the record it goes into, ready for a bulk merge by ID.
+- **Exports a merge map:** pick the record ID column and download one row for each record to merge away, with the ID of the record it goes into and why that record was chosen, ready for a bulk merge by ID.
 - **Stays usable on large files:** a large CSV file is read and compared in the background, so the page keeps responding while it works.
-- **Copies a summary as Markdown:** one button puts a short summary on your clipboard to paste into a ticket or a message: the file name, rows read, groups by confidence, match reasons with counts, the ignore list count, and the first 20 groups with their rows and reasons. Every value from your file is escaped, so it cannot add formatting, HTML or a live link.
+- **Copies a summary as Markdown:** one button puts a short summary on your clipboard to paste into a ticket or a message: the file name, rows read, groups by confidence, match reasons with counts, the ignore list count, the first 20 groups with their rows and reasons, and the fill rate of each column. Every value from your file is escaped, so it cannot add formatting, HTML or a live link.
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
-Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review. Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge." Press "Try it with a sample list" in step 4 and 4 of its 8 rows are already in the file, in 5 matched pairs: row 2 of the list matches rows 2 and 4 of the file. Press "Try it with a sample earlier export" in step 5 and the page says "Duplicates are growing: 6 groups in the earlier export, 8 now", with 3 new groups, 1 resolved, 1 changed and 4 unchanged.
+Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Group 1 says "Suggested keep: row 2. Most filled cells: 10 of 10, against 9 on row 4." Groups 7 and 8 are ties at 10 of 10, so each keeps the record that comes first and says so. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review, each with why its winner was chosen. Open "Field fill rates" and the page says "27 records: 16 in a duplicate group, 11 outside": Website is filled on 21 of 27 records (77.8%), on 14 of the 16 in a group (87.5%) and on 7 of the 11 outside (63.6%). Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge." Press "Try it with a sample list" in step 4 and 4 of its 8 rows are already in the file, in 5 matched pairs: row 2 of the list matches rows 2 and 4 of the file. Press "Try it with a sample earlier export" in step 5 and the page says "Duplicates are growing: 6 groups in the earlier export, 8 now", with 3 new groups, 1 resolved, 1 changed and 4 unchanged.
 
 ## Use it
 
@@ -199,6 +200,20 @@ Each group gets one record marked "Keep". Pick the rule under the column picker:
 - **The most complete record** (default): the one with the most filled-in cells across every column in the file. Ties go to the record that comes first.
 - **The oldest or the newest record:** by a date column you choose. Dates are read the way your browser reads them. `2024-03-01` always works. `03/01/2024` is read as month first. If no date in a group can be read, the most complete record is used.
 
+Under each group's records the page says which record is suggested and which of these steps decided it:
+
+| What decided | What the group says |
+|---|---|
+| Filled cells | "Most filled cells: 10 of 10, against 9 on row 4." |
+| A tie on filled cells | "Tied on filled cells: 10 of 10 here and on row 22, so the record that comes first is kept." |
+| The date column | "Oldest record by Created Date: 2020-06-12." |
+| A tie on the date | The date, then "Row 3 has the same date, so the record that comes first is kept." |
+| No date that can be read | "No date in Created Date could be read in this group, so the most complete record is kept.", then the filled cells |
+
+- When some dates in a group can be read and some cannot, the record is picked among the ones that can, and the group says which rows were not compared and to check them by hand. The line gets a mark at its left edge. A day-first date is the usual cause: `25/12/2023` cannot be read, while `05/06/2024` is read as May 6. Export dates as `2023-12-25` to be safe.
+- The line is hidden for a group marked "Not a duplicate".
+- The record is picked by the shared matching engine, as before. This line only explains the pick. It does not change it, and there is nothing to accept: the suggestion is in force as soon as the groups are shown, as it always was.
+
 This is a suggestion for whoever does the merge. For "Needs review" groups the export says "Review first".
 
 **Merge preview**
@@ -243,6 +258,7 @@ Without a rule, every column keeps the kept record's value. Open "Choose a keep 
 - On a tie between different values the rule settles nothing: the kept record's value stays and the conflict is still shown. In the sample, "Longest value" on Account Name leaves group 8 in conflict, because `Juniper Gate Staffing` and `Orchard Quay Software` are the same length.
 - A tie between values that mean the same, such as one phone number written two ways, goes to the kept record's own value.
 - Newest and oldest need a date that can be read. With none in the group, the field is merged the usual way.
+- When some of the records holding a value have a date that can be read and some do not, newest and oldest settle nothing. The record whose date cannot be read may be the newest or the oldest, so picking among the rest could take the wrong value. The kept record's value stays, the conflict is shown, and the preview names the rows whose date could not be read. A blank date counts as one that cannot be read.
 - A rule wins over "Left out of conflicts". The record ID column never takes a rule, because an ID is never copied from one record to another.
 - Rules are held in the page's memory, like decisions. They are gone when you reload or load another file.
 
@@ -259,12 +275,13 @@ A bulk merge in a CRM is done by record ID. Pick the "Record ID column" in step 
 | Group key | The group's key |
 | Match | "Strong match" or "Needs review" |
 | Winner row, Loser row | Where each record sits in the file |
+| Why this winner | The rule that picked the record to keep, such as "Most filled cells (10 of 10)", "Tie on filled cells (10 of 10), first record" or "Oldest by Created Date (2020-06-12)" |
 
 - The button is switched off until a record ID column is chosen.
 - It covers the groups shown, so the search box and the "Show", "Decision", "Reason" and "Size" filters apply. Filter to strong matches to leave the "Needs review" groups out.
 - Groups marked "Not a duplicate" are left out.
 - A merge is left out when either record has no ID. A whole group is left out when one of its IDs is on more than one row of the file. A merge by ID is not safe for those, and the page says how many were left out.
-- The columns are the ones the companion command line tool writes with `--merge-map`.
+- The first six columns are the ones the companion command line tool writes with `--merge-map`, in the same order. "Why this winner" is a seventh column added by this page.
 
 **Decisions**
 
@@ -313,7 +330,7 @@ Every group gets a key such as `g-618bde48576d2867`. It is made from which recor
 - A record with a blank ID falls back to its cleaned values.
 - A group that gains or loses a record gets a new key, so it comes back as undecided. That is on purpose: it is no longer the group you looked at.
 
-"Load decisions" takes a CSV with a "Group key" column and a "Decision" column: a `decisions.csv` or `duplicate-groups.csv` saved from this page. Load the same export first, with the same columns picked, then load the decisions. The page says how many decisions were put back and how many keys in the file matched no group.
+"Load decisions" takes a CSV with a "Group key" column and a "Decision" column: a `decisions.csv` or `duplicate-groups.csv` saved from this page. Load the same export first, with the same columns picked, then load the decisions. The page says how many decisions were put back and how many keys in the file matched no group. The "Record ID column" picker starts at "Not used" each time a file is loaded, so a decisions file saved with a record ID column picked puts back nothing until the same column is picked again. When keys match no group, the page says to pick the same record ID column and load the file again.
 
 The keys follow the same rule as the companion command line tool, so a groups file saved by its `audit --out` can be loaded here too, with "not a duplicate" typed in its Decision column. Pick the same record ID column here as you named there, or the keys will not match.
 
@@ -329,6 +346,24 @@ Open "Duplicates by owner or source" in the results and pick a column under "Gro
 
 Open "Data health" in the results to see, for every column, how many cells are filled, empty, or placeholders. For the columns you matched on, it also counts emails, websites, and phone numbers that cannot be used.
 
+**Field fill rates**
+
+Open "Field fill rates" in the results. For every column in the file the table gives the number of records with a real value and the share, three ways:
+
+| Column of the table | What it counts |
+|---|---|
+| All records | Every record read from the file |
+| In duplicate groups | The records that sit in a duplicate group |
+| Outside groups | The rest |
+
+- "Filled" means the same as in the data health table: a real value. A blank cell and a placeholder such as `N/A` are not filled.
+- A column that is fuller outside the groups than inside them is one a merge can fill from the other records.
+- Every duplicate group found is counted, whatever its decision, and whatever the search and filters show.
+- A share with no records to take it of, such as "In duplicate groups" when there are no groups, says "no records".
+- "Download fill rates as CSV" saves `field-fill-rates.csv`: one row for each column, with the three record counts, the three filled counts and the three shares as numbers.
+- "Copy summary as Markdown" includes the same table, for the first 30 columns.
+- For a file of 20,000 records or more the counting is done in the background worker, together with the comparison.
+
 **Spreadsheet workbooks (.xlsx)**
 
 Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by this page's own code. The first sheet is read. If the workbook has more than one sheet, a "Sheet" picker appears.
@@ -343,7 +378,7 @@ Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by thi
 
 **Large files**
 
-A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there, with the ignore list applied. The page says so and keeps responding while it works. The worker is the page's own `worker.js`, running in the same tab on your device. If the browser will not start it, the page does the work itself and says first that it will not respond while it works. An .xlsx workbook is unpacked in the page and, at 20,000 records or more, compared in the worker.
+A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there, with the ignore list applied. The field fill rates are counted there too. For a file the page read itself, such as a workbook, the page hands the worker the full rows along with the values to compare. The page says so and keeps responding while it works. The worker is the page's own `worker.js`, running in the same tab on your device. If the browser will not start it, the page does the work itself and says first that it will not respond while it works. An .xlsx workbook is unpacked in the page and, at 20,000 records or more, compared in the worker.
 
 The second file in step 4 and the earlier export in step 5 follow the same rule, in a second copy of the same worker: a CSV file of 2 MB or more is read there, and the matching or the comparison runs there when the two files together hold 20,000 records or more. The same 50 MB and 200,000 record limits hold for each file.
 
@@ -357,6 +392,9 @@ The second file in step 4 and the earlier export in step 5 follow the same rule,
 
 - Loose fuzzy matching. The optional name check allows one typed character of difference and no more. `Harbor Logistics` and `Harbour Logistix` will not match on name.
 - Nicknames. `Bob` and `Robert` are different first names to this tool.
+- A name that ends in "& Co". `Acme & Co` is cleaned to `acme and`, because `&` becomes "and" before the ending "Co" is dropped. So it matches `Acme and Co` and `Acme & Company`, but not plain `Acme`.
+- Websites with letters outside plain English, such as `münchen.de`. They are not read as a website, so they never match on website. The form that starts with `xn--` is read.
+- Day-first dates. Dates are read the way your browser reads them, so `25/12/2023` cannot be read and `05/06/2024` is read as May 6. With the oldest or the newest record kept, a group where only some dates can be read picks among those, and the group says which rows were left out. A keep rule of newest or oldest settles nothing for such a group.
 - Checking addresses against a postal database. `100 Main Street` and `100 Main St` match. `100 Main Street` and `100 Main` do not, and a misspelled street name does not either.
 - Workbooks over 50 MB, or that unpack to more than 400 MB. Those are refused. Export CSV and split it.
 - Merging. It finds duplicates, previews the merge, and hands you a list. It never changes your CRM.
@@ -387,8 +425,8 @@ node --test
 | `worker.js` | Reads and compares large files in the background, so the page stays usable |
 | `keys.js` | Makes each group's key and reads a saved decisions file |
 | `ignore.js` | Reads the ignore list and empties the ignored values before records are compared |
-| `health.js` | Measures how complete and clean each column is |
-| `merge.js` | Works out the single record a merge would produce, applies the keep rules, builds the merge map, and finds the columns expected to differ |
+| `health.js` | Measures how complete and clean each column is, and counts the fill rates inside and outside the duplicate groups |
+| `merge.js` | Works out the single record a merge would produce, applies the keep rules, builds the merge map, says why a record is the suggested one to keep, and finds the columns expected to differ |
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `review.js` | Searches and filters the groups, picks the groups a bulk decision applies to, remembers decisions for undo, and says which key presses are shortcuts |
 | `explain.js` | Says which cleaned values tied the records of a group, and writes the Markdown summary with every value from the file escaped |
@@ -397,7 +435,7 @@ node --test
 | `sample.js` | Made-up records for the sample buttons: an account list, a lead list, and an earlier export of the accounts |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the merge preview, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the second file and its matched pairs, the comparison with an earlier export, the background worker, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the field fill rates, the merge preview, the reason for each suggested record to keep, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the second file and its matched pairs, the comparison with an earlier export, the background worker, and the security promises |
 
 ## Want a database that stays clean?
 
@@ -426,6 +464,10 @@ This is one of a series of open source tools. Each one is free, has no signup, a
 | [ICP Account Scorer](https://seankhenry.com/tools/icp-account-scorer) | Scores every account in a CSV from 0 to 100 against your ideal customer profile, with a tier and the reasons. Runs in the browser. | [Source](https://github.com/shenrydev/ICP-account-scorer) |
 | [Reverse Funnel Calculator](https://seankhenry.com/tools/reverse-funnel-calculator) | Works backwards from a revenue target to the deals, meetings and leads it takes, and the latest date each must exist. Runs in the browser. | [Source](https://github.com/shenrydev/reverse-funnel-calculator) |
 | [Pipeline Coverage Calculator](https://seankhenry.com/tools/pipeline-coverage-calculator) | Says whether you have enough pipeline to hit the number, and how much more you need if not. Runs in the browser. | [Source](https://github.com/shenrydev/pipeline-coverage-calculator) |
+| [Account Research Brief](https://seankhenry.com/tools/account-research-brief) | Paste what you already have about one account and get a one-page brief with fixed sections, every signal quoted from your own text. Runs in the browser. | [Source](https://github.com/shenrydev/account-research-brief) |
+| [Call Transcript to CRM Notes](https://seankhenry.com/tools/call-transcript-to-crm-notes) | Paste one sales call transcript and get CRM-ready notes with fixed sections, every next step quoted from the transcript. Runs in the browser. | [Source](https://github.com/shenrydev/call-transcript-to-crm-notes) |
+| [Sales Capacity Planner](https://seankhenry.com/tools/sales-capacity-planner) | How many reps you need, hired by when, to hit the number, from your own quota, ramp, attrition and hiring plan. Runs in the browser. | [Source](https://github.com/shenrydev/sales-capacity-planner) |
+| [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | What a customer costs to win, how long it takes to earn that back, and what a customer is worth, with the definition used shown. Runs in the browser. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
