@@ -20,7 +20,7 @@ test("the merge map leaves out groups marked not a duplicate and is saved by the
   const body = app.match(/function exportMap\(\) \{[\s\S]*?\n  \}\n/)[0];
   assert.match(body, /if \(!state\.result \|\| idColumn < 0\) return;/);
   assert.match(body, /visibleGroups\(\)\.filter\(function \(group\) \{\s*return group\.decision !== "not";\s*\}\)/);
-  assert.match(body, /window\.DedupeMerge\.mergeMap\(groups, state\.rows, idColumn\)/);
+  assert.match(body, /window\.DedupeMerge\.mergeMap\(groups, state\.rows, idColumn, \{\s*why: function \(group\) \{\s*return keeperWhy\(group\)\.short;\s*\},\s*\}\)/);
   assert.match(body, /download\(map\.table, "merge-map\.csv"\);/);
   assert.doesNotMatch(body, /Blob|serialize/);
 });
@@ -46,6 +46,21 @@ test("each keep rule picker has a label, and the list sits in a collapsed sectio
 
 test("the merged records download says which fields a keep rule chose", () => {
   assert.match(app, /"Fields filled from other rows", "Conflicting fields", "Fields chosen by a keep rule"\]\.concat\(/);
+});
+
+test("every group card says which record is suggested to keep and the rule that picked it", () => {
+  // One place asks, with the rule and the date column picked in step 2.
+  assert.match(
+    app,
+    /function keeperWhy\(group\) \{\s*var dateColumn = Number\(byId\("keep-date"\)\.value\);\s*return window\.DedupeMerge\.keeperWhy\(state\.rows, group\.members, group\.keeper, \{\s*rule: byId\("keep-rule"\)\.value,\s*dateColumn: dateColumn,\s*dateName: state\.headers\[dateColumn\],\s*\}\);/,
+  );
+  assert.equal(app.match(/DedupeMerge\.keeperWhy\(/g).length, 1);
+  // The words go on the card as text, and are hidden for a group marked "Not a duplicate".
+  assert.match(app, /make\("span", "keep-why-label", "Suggested keep: row " \+ \(group\.keeper \+ 2\) \+ "\."\)/);
+  assert.match(app, /keepNote\.appendChild\(document\.createTextNode\(" " \+ kept\.text\)\);/);
+  assert.match(app, /if \(keepNote\) keepNote\.hidden = group\.decision === "not";/);
+  // The record to keep is still picked by the shared engine and nowhere else.
+  assert.equal(app.match(/DedupeMatch\.chooseKeepers\(/g).length, 1);
 });
 
 test("a new main file lets go of the second file of step 4 and the earlier export of step 5", () => {

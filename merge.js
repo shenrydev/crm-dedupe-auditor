@@ -334,6 +334,161 @@
     };
   }
 
+  // "2", "2 and 4", "2, 4 and 9".
+  function listRows(rows) {
+    if (rows.length <= 1) return rows.join("");
+    return rows.slice(0, -1).join(", ") + " and " + rows[rows.length - 1];
+  }
+
+  // The most other records named in one explanation.
+  var MAX_NAMED = 3;
+  // The longest a date or a header from the file may be in an explanation.
+  var MAX_QUOTED = 40;
+
+  function quoted(value) {
+    var cut = text(value).replace(/\s+/g, " ");
+    return cut.length > MAX_QUOTED ? cut.slice(0, MAX_QUOTED - 3) + "..." : cut;
+  }
+
+  // Says why one record of a group is the suggested record to keep. It walks
+  // the same steps as the matching's chooseKeepers, in the same order, and
+  // reports the step that decided:
+  //   1. With the oldest or the newest rule: the date column.
+  //   2. Otherwise, or when no date in the group can be read: the most
+  //      filled cells across every column.
+  //   3. On a tie: the record that comes first.
+  // rows: the file's rows. members: the row positions in the group.
+  // keeper: the row position marked "Keep".
+  // options.rule: "complete", "oldest" or "newest". Anything else is "complete".
+  // options.dateColumn: where the dates are. options.dateName: its header.
+  //
+  // Returns { step, text, short, unread }.
+  //   step: "date", "filled", "first" (a tie went to the first record) or
+  //     "given" (the keeper is not the one these steps arrive at).
+  //   text: full sentences for the group's card. Row numbers count the header
+  //     as row 1.
+  //   short: a few words for a download.
+  //   unread: the rows whose date could not be read while others could. They
+  //     were not compared, so the choice may be wrong.
+  function keeperWhy(rows, members, keeper, options) {
+    var rule = options && (options.rule === "oldest" || options.rule === "newest") ? options.rule : "complete";
+    var dateColumn = options && options.dateColumn >= 0 ? options.dateColumn : -1;
+    var dateName = quoted(options && options.dateName) || "the date column";
+    var given = { step: "given", text: "Row " + (keeper + 2) + " is the record to keep.", short: "Chosen record", unread: [] };
+    if (!rows[keeper] || members.indexOf(keeper) === -1) return given;
+    var lead = "";
+
+    function named(others, say) {
+      var parts = others.slice(0, MAX_NAMED).map(say);
+      if (others.length > MAX_NAMED) parts.push((others.length - MAX_NAMED).toLocaleString("en-US") + " more");
+      return listRows(parts);
+    }
+
+    if (rule !== "complete") {
+      var dated = [];
+      var unread = [];
+      members.forEach(function (member) {
+        var value = dateColumn >= 0 ? text(rows[member][dateColumn]) : "";
+        var when = value === "" ? NaN : Date.parse(value);
+        if (isNaN(when)) unread.push(member);
+        else dated.push({ row: member, when: when, value: value });
+      });
+      if (dated.length > 0) {
+        var best = dated[0];
+        dated.forEach(function (entry) {
+          if (rule === "oldest" ? entry.when < best.when : entry.when > best.when) best = entry;
+        });
+        if (best.row !== keeper) return given;
+        var tied = dated.filter(function (entry) {
+          return entry.when === best.when && entry.row !== keeper;
+        });
+        var word = rule === "oldest" ? "Oldest" : "Newest";
+        var sentence =
+          word + " record by " + dateName + ": " + quoted(best.value) + "." +
+          (tied.length > 0
+            ? " " + (tied.length === 1 ? "Row " : "Rows ") +
+              listRows(
+                tied.map(function (entry) {
+                  return entry.row + 2;
+                }),
+              ) +
+              (tied.length === 1 ? " has" : " have") + " the same date, so the record that comes first is kept."
+            : "") +
+          (unread.length > 0
+            ? " The date on " + (unread.length === 1 ? "row " : "rows ") +
+              listRows(
+                unread.map(function (row) {
+                  return row + 2;
+                }),
+              ) +
+              " could not be read, so " + (unread.length === 1 ? "it was" : "they were") + " not compared. Check " + (unread.length === 1 ? "it" : "them") + " by hand."
+            : "");
+        return {
+          step: tied.length > 0 ? "first" : "date",
+          text: sentence,
+          short: word + " by " + dateName + " (" + quoted(best.value) + ")" + (tied.length > 0 ? ", tie went to the first record" : "") + (unread.length > 0 ? ", some dates not read" : ""),
+          unread: unread,
+        };
+      }
+      lead = "No date in " + dateName + " could be read in this group, so the most complete record is kept. ";
+    }
+
+    var width = rows[keeper].length;
+    var counts = members.map(function (member) {
+      var filled = 0;
+      rows[member].forEach(function (cell) {
+        if (!match.isPlaceholder(text(cell))) filled++;
+      });
+      return { row: member, filled: filled };
+    });
+    var top = counts[0];
+    counts.forEach(function (entry) {
+      if (entry.filled > top.filled) top = entry;
+    });
+    if (top.row !== keeper) return given;
+    var level = counts.filter(function (entry) {
+      return entry.filled === top.filled && entry.row !== keeper;
+    });
+    var below = counts.filter(function (entry) {
+      return entry.filled < top.filled;
+    });
+    var of = top.filled + " of " + width;
+    if (level.length > 0) {
+      return {
+        step: "first",
+        text:
+          lead + "Tied on filled cells: " + of + " here and on " + (level.length === 1 ? "row " : "rows ") +
+          named(level, function (entry) {
+            return String(entry.row + 2);
+          }) +
+          ", so the record that comes first is kept." +
+          (below.length > 0
+            ? " Fewer on the rest: " +
+              named(below, function (entry) {
+                return entry.filled + " on row " + (entry.row + 2);
+              }) +
+              "."
+            : ""),
+        short: "Tie on filled cells (" + of + "), first record",
+        unread: [],
+      };
+    }
+    return {
+      step: "filled",
+      text:
+        lead + "Most filled cells: " + of +
+        (below.length > 0
+          ? ", against " +
+            named(below, function (entry) {
+              return entry.filled + " on row " + (entry.row + 2);
+            })
+          : "") +
+        ".",
+      short: "Most filled cells (" + of + ")",
+      unread: [],
+    };
+  }
+
   // Lists every merge a bulk merge in a CRM would need: the record that stays
   // (the winner) and one record that is merged into it (the loser), by record
   // ID. The columns are the ones the command line tool saves with --merge-map.
@@ -352,7 +507,12 @@
   //   reviewPairs: how many of them are in a group that needs review
   //   emptyId: how many merges were left out for a missing ID
   //   sharedId: how many groups were left out for an ID that is not unique
-  function mergeMap(groups, rows, idColumn) {
+  //
+  // options.why: given a group, returns a few words on why its winner was
+  //   chosen. With it the table gets a seventh column, "Why this winner".
+  //   Without it the table is the six columns above and nothing else.
+  function mergeMap(groups, rows, idColumn, options) {
+    var why = options && typeof options.why === "function" ? options.why : null;
     var ids = rows.map(function (row) {
       var id = text(row[idColumn]);
       return match.isPlaceholder(id) ? "" : id;
@@ -361,7 +521,7 @@
     ids.forEach(function (id) {
       if (id !== "") uses.set(id, (uses.get(id) || 0) + 1);
     });
-    var table = [["Winner ID", "Loser ID", "Group key", "Match", "Winner row", "Loser row"]];
+    var table = [["Winner ID", "Loser ID", "Group key", "Match", "Winner row", "Loser row"].concat(why ? ["Why this winner"] : [])];
     var reviewPairs = 0;
     var emptyId = 0;
     var sharedId = 0;
@@ -374,6 +534,7 @@
         return;
       }
       var winnerId = ids[group.keeper];
+      var reason = null;
       group.members.forEach(function (member) {
         if (member === group.keeper) return;
         if (winnerId === "" || ids[member] === "") {
@@ -382,7 +543,13 @@
         }
         if (group.confidence !== "strong") reviewPairs++;
         // Row numbers match the file as a spreadsheet shows it: the header is row 1.
-        table.push([winnerId, ids[member], group.key, group.confidence === "strong" ? "Strong match" : "Needs review", group.keeper + 2, member + 2]);
+        var line = [winnerId, ids[member], group.key, group.confidence === "strong" ? "Strong match" : "Needs review", group.keeper + 2, member + 2];
+        if (why) {
+          // Worked out once for a group, and only for a group that is listed.
+          if (reason === null) reason = String(why(group));
+          line.push(reason);
+        }
+        table.push(line);
       });
     });
     return { table: table, pairs: table.length - 1, reviewPairs: reviewPairs, emptyId: emptyId, sharedId: sharedId };
@@ -393,6 +560,7 @@
     expectedToDiffer: expectedToDiffer,
     leftOut: leftOut,
     mergeMap: mergeMap,
+    keeperWhy: keeperWhy,
     activeRules: activeRules,
     KEEP_RULES: KEEP_RULES,
   };

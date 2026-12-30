@@ -683,6 +683,20 @@ td:first-child {
   color: var(--warn);
 }
 
+.keep-why {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.keep-why-label {
+  font-weight: 600;
+}
+
+.keep-why-check {
+  border-left: 3px solid var(--warn);
+  padding-left: 0.5rem;
+}
+
 .expected-tag {
   color: var(--muted);
   font-size: 0.8rem;

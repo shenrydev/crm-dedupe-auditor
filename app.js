@@ -1448,6 +1448,16 @@
     });
   }
 
+  // Why the record marked "Keep" is the suggested one, in words.
+  function keeperWhy(group) {
+    var dateColumn = Number(byId("keep-date").value);
+    return window.DedupeMerge.keeperWhy(state.rows, group.members, group.keeper, {
+      rule: byId("keep-rule").value,
+      dateColumn: dateColumn,
+      dateName: state.headers[dateColumn],
+    });
+  }
+
   function action(group, member) {
     if (group.decision === "not") return "Leave as is";
     return member === group.keeper ? "Keep" : "Merge into row " + (group.keeper + 2);
@@ -1952,12 +1962,15 @@
       table.appendChild(thead);
       var body = make("tbody");
       var suggestions = [];
+      var keepNote = null;
       // Run again when the decision changes, so the card never needs rebuilding.
       function showSuggestions() {
         suggestions.forEach(function (entry) {
           entry.node.className = entry.member === group.keeper && group.decision !== "not" ? "keep" : "merge";
           entry.node.textContent = action(group, entry.member);
         });
+        // A group that is not a duplicate has no record to keep.
+        if (keepNote) keepNote.hidden = group.decision === "not";
       }
       group.members.forEach(function (member) {
         var row = make("tr");
@@ -1976,6 +1989,13 @@
       table.appendChild(body);
       wrap.appendChild(table);
       card.appendChild(wrap);
+      // The rule that picked the record to keep, with the numbers behind it.
+      var kept = keeperWhy(group);
+      keepNote = make("p", "help keep-why");
+      keepNote.appendChild(make("span", "keep-why-label", "Suggested keep: row " + (group.keeper + 2) + "."));
+      keepNote.appendChild(document.createTextNode(" " + kept.text));
+      if (kept.unread.length > 0) keepNote.classList.add("keep-why-check");
+      card.appendChild(keepNote);
       showSuggestions();
 
       var whyBox = make("details", "why");
@@ -2180,7 +2200,11 @@
     var groups = visibleGroups().filter(function (group) {
       return group.decision !== "not";
     });
-    var map = window.DedupeMerge.mergeMap(groups, state.rows, idColumn);
+    var map = window.DedupeMerge.mergeMap(groups, state.rows, idColumn, {
+      why: function (group) {
+        return keeperWhy(group).short;
+      },
+    });
     var parts = [];
     if (map.emptyId > 0) parts.push(plural(map.emptyId, "merge", "merges") + " where a record has no ID");
     if (map.sharedId > 0) parts.push(plural(map.sharedId, "group", "groups") + " where an ID is on more than one row");
