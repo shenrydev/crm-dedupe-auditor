@@ -290,24 +290,60 @@ test("a tie between values that mean the same goes to the kept record", () => {
   assert.deepEqual(longer.fields[1].others, []);
 });
 
-test("newest and oldest go by the date column and skip dates that cannot be read", () => {
+test("newest and oldest go by the date column", () => {
   const rows = [
     ["Old name", "x", "2019-03-03"],
     ["New name", "x", "2023-06-01"],
-    ["Undated name", "x", "soon"],
     ["", "x", "2024-01-01"],
+    ["", "x", "soon"],
   ];
   const members = [0, 1, 2, 3];
   const newest = mergeGroup(rows, members, 0, none, rule(0, "newest"));
-  // Row 3 is newer but has no value, so it is not a candidate.
+  // Row 2 is newer but has no value, so it is not a candidate. Row 3 has no
+  // value either, so its unreadable date does not matter.
   assert.deepEqual([newest.values[0], newest.fields[0].from, newest.fields[0].replaced], ["New name", 1, "Old name"]);
+  assert.deepEqual(newest.fields[0].unread, []);
   const oldest = mergeGroup(rows, members, 1, none, rule(0, "oldest"));
   assert.deepEqual([oldest.values[0], oldest.fields[0].from], ["Old name", 0]);
   // No date column, or no date that can be read: the rule settles nothing.
-  const noColumn = mergeGroup(rows, members, 2, none, { prefer: new Map([[0, "newest"]]) });
-  assert.deepEqual([noColumn.values[0], noColumn.fields[0].settled, noColumn.fields[0].conflict], ["Undated name", false, true]);
+  const noColumn = mergeGroup(rows, members, 1, none, { prefer: new Map([[0, "newest"]]) });
+  assert.deepEqual([noColumn.values[0], noColumn.fields[0].settled, noColumn.fields[0].conflict], ["New name", false, true]);
   const unread = mergeGroup([["A", "x", "soon"], ["B", "x", ""]], [0, 1], 0, none, rule(0, "newest"));
   assert.deepEqual([unread.values[0], unread.fields[0].settled, unread.conflicts], ["A", false, 1]);
+  assert.deepEqual(unread.fields[0].unread, []);
+});
+
+test("newest and oldest settle nothing when only some of the dates can be read, and name the rows", () => {
+  // Day first: 25/12/2023 cannot be read, while 05/06/2024 reads as May 6.
+  // Picking among the dates that can be read would call row 1 the newest.
+  const rows = [
+    ["December value", "x", "25/12/2023"],
+    ["June value", "x", "05/06/2024"],
+    ["Third value", "x", "2021-01-01"],
+  ];
+  ["newest", "oldest"].forEach((name) => {
+    const merged = mergeGroup(rows, [0, 1, 2], 2, none, rule(0, name));
+    const field = merged.fields[0];
+    assert.deepEqual([field.value, field.from, field.source, field.settled, field.conflict], ["Third value", 2, "keeper", false, true], name);
+    assert.deepEqual(field.unread, [0], name);
+    assert.equal(field.rule, name);
+    assert.equal(merged.settled, 0);
+    // Both other values are still listed as the conflict.
+    assert.deepEqual(field.others, [{ row: 0, value: "December value" }, { row: 1, value: "June value" }]);
+  });
+  // A blank date is a date that cannot be read.
+  const blank = mergeGroup([["A", "x", "2024-01-01"], ["B", "x", ""], ["C", "x", "n/a"]], [0, 1, 2], 0, none, rule(0, "oldest"));
+  assert.deepEqual([blank.fields[0].settled, blank.fields[0].unread], [false, [1, 2]]);
+  // When the values agree there is nothing to settle and no conflict to show.
+  const agree = mergeGroup([["Same", "x", "25/12/2023"], ["same", "x", "2024-01-01"]], [0, 1], 0, none, rule(0, "newest"));
+  assert.deepEqual([agree.fields[0].settled, agree.fields[0].conflict, agree.fields[0].unread], [false, false, [0]]);
+  // Other rules and other fields are not touched.
+  const longest = mergeGroup(rows, [0, 1, 2], 2, none, { prefer: new Map([[0, "longest"]]), dateColumn: 2 });
+  assert.deepEqual([longest.values[0], longest.fields[0].unread, longest.fields[1].unread], ["December value", [], []]);
+  // The page says so in the merge preview.
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "app.js"), "utf8");
+  assert.match(app, /if \(field\.unread\.length > 0\) \{/);
+  assert.match(app, /could not be read, so the " \+ \(field\.rule === "newest" \? "newest" : "oldest"\) \+ " record is not known\. The kept value stays\. Check this field by hand\."/);
 });
 
 test("most common takes the value most records agree on", () => {

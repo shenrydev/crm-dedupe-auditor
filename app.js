@@ -1786,7 +1786,22 @@
             : make("span", "expected-tag", field.settled ? "Settled by keep rule: " + ruleLabel(field.rule) : "Expected to differ"),
         );
         var others = make("ul", "others");
-        if (field.conflict && field.rule) others.appendChild(make("li", "", "The keep rule (" + ruleLabel(field.rule) + ") found a tie or nothing to go by, so the kept value stays."));
+        if (field.unread.length > 0) {
+          others.appendChild(
+            make(
+              "li",
+              "",
+              "The keep rule (" + ruleLabel(field.rule) + ") settled nothing: the date on " +
+                (field.unread.length === 1 ? "row " : "rows ") +
+                window.DedupeExplain.listRows(
+                  field.unread.map(function (row) {
+                    return row + 2;
+                  }),
+                ) +
+                " could not be read, so the " + (field.rule === "newest" ? "newest" : "oldest") + " record is not known. The kept value stays. Check this field by hand.",
+            ),
+          );
+        } else if (field.conflict && field.rule) others.appendChild(make("li", "", "The keep rule (" + ruleLabel(field.rule) + ") found a tie or nothing to go by, so the kept value stays."));
         field.others.slice(0, MAX_OTHERS).forEach(function (other) {
           others.appendChild(make("li", "", "Row " + (other.row + 2) + ": " + other.value));
         });

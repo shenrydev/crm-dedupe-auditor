@@ -142,7 +142,9 @@
   //
   // A rule settles a column when it points at one value. It does not when the
   // column is empty on every row, when no row with a value has a date that
-  // can be read (newest, oldest), or when two different values tie (longest,
+  // can be read (newest, oldest), when some of those rows have a date that can
+  // be read and some do not (newest, oldest: the row that cannot be dated may
+  // be the one the rule is after), or when two different values tie (longest,
   // most-common, or the same date). The kept record's own value wins a tie
   // between values that mean the same. A column a rule does not settle is
   // merged the usual way: the kept value stays and the conflict is reported.
@@ -159,6 +161,8 @@
   //     expected: true when the values differ in a column that is expected to.
   //     rule: the keep rule on this column, or "". settled: true when it chose.
   //     replaced: the different value the kept record held before, or "".
+  //     unread: the rows whose date could not be read, when that is why
+  //       newest or oldest settled nothing. Empty otherwise.
   //   filled, conflicts, expected and settled: how many fields were filled,
   //   are in conflict, differ as expected, or were chosen by a keep rule.
   function mergeGroup(rows, members, keeper, mapping, options) {
@@ -175,7 +179,9 @@
     });
 
     // The value a rule chooses for a column, as { row, value, key }, or null.
-    function choose(rule, column, kind) {
+    // unread: filled with the rows whose date could not be read, when that is
+    // why newest or oldest chose nothing.
+    function choose(rule, column, kind, unread) {
       var candidates = [];
       order.forEach(function (member) {
         var value = text(rows[member][column]);
@@ -213,11 +219,22 @@
       }
       if (rule === "newest" || rule === "oldest") {
         if (dateColumn === -1) return null;
+        var dark = [];
         candidates = candidates.filter(function (candidate) {
           candidate.when = Date.parse(text(rows[candidate.row][dateColumn]));
+          if (isNaN(candidate.when)) dark.push(candidate.row);
           return !isNaN(candidate.when);
         });
         if (candidates.length === 0) return null;
+        // A record whose date cannot be read may be the newest or the oldest.
+        // Picking among the rest could take the wrong record's value, so the
+        // rule settles nothing and the rows are named.
+        if (dark.length > 0) {
+          dark.forEach(function (row) {
+            unread.push(row);
+          });
+          return null;
+        }
         return best(function (candidate) {
           return candidate.when;
         }, rule === "newest");
@@ -240,13 +257,13 @@
     var settled = 0;
     var fields = rows[keeper].map(function (cell, column) {
       var kind = kindByColumn[column] || "";
-      var field = { value: cell, source: "keeper", from: keeper, conflict: false, expected: false, others: [], rule: "", settled: false, replaced: "" };
+      var field = { value: cell, source: "keeper", from: keeper, conflict: false, expected: false, others: [], rule: "", settled: false, replaced: "", unread: [] };
       var seen = new Set();
       var kept = text(cell);
       var rule = prefer.get(column);
       if (rule !== undefined && rule !== "kept") {
         field.rule = rule;
-        var chosen = choose(rule, column, kind);
+        var chosen = choose(rule, column, kind, field.unread);
         if (chosen) {
           field.settled = true;
           settled++;
