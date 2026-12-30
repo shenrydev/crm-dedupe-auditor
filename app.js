@@ -239,7 +239,8 @@
     byId("mapping").hidden = false;
     byId("cross").hidden = false;
     byId("cross-sample").hidden = !isSample;
-    // An earlier export belongs to the file it was loaded for.
+    // A second file and an earlier export belong to the file they were loaded for.
+    clearCross();
     clearTrend();
     byId("trend").hidden = false;
     byId("trend-sample").hidden = !isSample;
@@ -932,6 +933,20 @@
 
   // Step 4: a second file, matched against the first.
   var crossTurn = 0;
+
+  // Lets go of the second file of step 4 and what was found with it. A new
+  // main file starts with none, so its rows are never shown matched against a
+  // file loaded for another one.
+  function clearCross() {
+    state.cross = null;
+    crossTurn++;
+    secondLoads.cross++;
+    cancelSide("cross-read");
+    cancelSide("cross");
+    showError("cross-error", "");
+    byId("cross-status").textContent = "";
+    byId("cross-results").hidden = true;
+  }
 
   function loadCross(table, fileName) {
     state.cross = null;

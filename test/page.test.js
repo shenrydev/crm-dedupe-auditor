@@ -48,6 +48,16 @@ test("the merged records download says which fields a keep rule chose", () => {
   assert.match(app, /"Fields filled from other rows", "Conflicting fields", "Fields chosen by a keep rule"\]\.concat\(/);
 });
 
+test("a new main file lets go of the second file of step 4 and the earlier export of step 5", () => {
+  const load = app.match(/function loadTable\(parsed, fileName, isSample\) \{[\s\S]*?\n  \}\n/)[0];
+  assert.match(load, /clearCross\(\);\s*clearTrend\(\);[\s\S]*run\(true\);/);
+  const clear = app.match(/function clearCross\(\) \{[\s\S]*?\n  \}\n/)[0];
+  assert.match(clear, /state\.cross = null;/);
+  // A read or a match still under way for the old file is dropped too.
+  assert.match(clear, /crossTurn\+\+;\s*secondLoads\.cross\+\+;\s*cancelSide\("cross-read"\);\s*cancelSide\("cross"\);/);
+  assert.match(clear, /byId\("cross-status"\)\.textContent = "";\s*byId\("cross-results"\)\.hidden = true;/);
+});
+
 test("the copy has no long dashes", () => {
   for (const name of ["index.html", "app.js", "worker.js", "merge.js", "ignore.js", "review.js", "style.css", "README.md", "SECURITY.md"]) {
     assert.doesNotMatch(read(name), /[\u2013\u2014]/, `${name} has a long dash`);
