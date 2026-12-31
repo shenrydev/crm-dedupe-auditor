@@ -15,6 +15,7 @@
   var match = node ? require("./match.js") : root.DedupeMatch;
   var keys = node ? require("./keys.js") : root.DedupeKeys;
   var ignore = node ? require("./ignore.js") : root.DedupeIgnore;
+  var nicknames = node ? require("./nicknames.js") : root.DedupeNicknames;
 
   // The most records of the first file listed for one record of the second.
   var MAX_MATCHES = 25;
@@ -53,6 +54,7 @@
   // base, incoming: records as given to the matching.
   // options.emailDomains: also match on a company email domain.
   // options.ignore: the values of the ignore list, as typed.
+  // options.nicknames: the lines of the nickname list, when it is switched on.
   // Returns what crossCheck returns, with these added to every row:
   //   matches: [{ index, why }] the records of the first file it matches, in
   //            file order, at most 25. why lists the labels of what they share.
@@ -60,8 +62,9 @@
   // and stats.pairs: how many matches are listed in all.
   function check(base, incoming, options) {
     var list = options ? options.ignore : null;
-    var first = ignore.apply(base, list).records;
-    var second = ignore.apply(incoming, list).records;
+    var names = options ? options.nicknames : null;
+    var first = ignore.apply(nicknames.apply(base, names).records, list).records;
+    var second = ignore.apply(nicknames.apply(incoming, names).records, list).records;
     var choices = ignore.forMatching({ emailDomains: Boolean(options && options.emailDomains) }, list);
     var result = match.crossCheck(first, second, choices);
 
@@ -133,7 +136,8 @@
   //       with the same choices the groups of the newer export were found with.
   // now: { records, ids, groups } the newer export and the groups found in it.
   // ids is the record ID of every record, or null when no ID column is chosen.
-  // options: closeNames, emailDomains and the ignore list, as given to a comparison.
+  // options: closeNames, emailDomains, the ignore list and the nickname list,
+  //   as given to a comparison.
   // Returns {
   //   then, now: { records, groups, strongGroups, recordsInGroups, extraRecords },
   //   counts: { fresh, resolved, changed, same },
@@ -155,7 +159,8 @@
   // }
   function trend(then, now, options) {
     var list = options ? options.ignore : null;
-    var found = match.findDuplicates(ignore.apply(then.records, list).records, ignore.forMatching(options || {}, list));
+    var earlier = nicknames.apply(then.records, options ? options.nicknames : null).records;
+    var found = match.findDuplicates(ignore.apply(earlier, list).records, ignore.forMatching(options || {}, list));
     var before = identities(then);
     var after = identities(now);
     // How many records carry each identity. With no record ID, exact copies

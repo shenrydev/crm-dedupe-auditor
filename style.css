@@ -246,6 +246,7 @@ select {
 }
 
 textarea,
+input[type="text"],
 input[type="search"] {
   width: 100%;
   min-height: 2.75rem;
@@ -263,6 +264,7 @@ textarea {
 }
 
 textarea:focus-visible,
+input[type="text"]:focus-visible,
 input[type="search"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -837,6 +839,80 @@ input[type="file"]:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* The nickname list and the preview of the match options, in step 2. */
+#nicknames-now,
+#preview-status {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+#nicknames-details .field {
+  margin-top: 0.75rem;
+}
+
+#preview-results th,
+#preview-results td {
+  overflow-wrap: anywhere;
+}
+
+/* The column mapping of the merged records file: one line for each column. */
+#outmap {
+  margin-bottom: 1rem;
+}
+
+#outmap-now,
+#outmap-status {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.outmap-columns {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: outmap;
+}
+
+.outmap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem 0.6rem;
+  align-items: center;
+  min-width: 0;
+  counter-increment: outmap;
+}
+
+.outmap-row label {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.outmap-row label::before {
+  content: counter(outmap) ". ";
+  color: var(--muted);
+}
+
+.outmap-row input {
+  min-width: 0;
+}
+
+.outmap-moves {
+  display: flex;
+  gap: 0.4rem;
+}
+
+#outmap-field {
+  margin-top: 1rem;
+}
+
+@media (min-width: 700px) {
+  .outmap-row {
+    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto;
+  }
+}
+
 /* The printed summary: numbers, data health, and the groups on screen, on white. */
 @media print {
   :root {
@@ -898,6 +974,7 @@ input[type="file"]:focus-visible {
   #review-help .help:not(#decision-counts),
   #review-help .error,
   #map-note,
+  #outmap,
   #shortcuts-field,
   #decisions-field {
     display: none;

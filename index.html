@@ -143,6 +143,16 @@
               skipped. Best for account lists. In a list of people it groups colleagues.
             </p>
           </div>
+          <div class="check">
+            <input id="nicknames" type="checkbox" aria-describedby="nicknames-help" />
+            <label for="nicknames">Also match nicknames in the first name column</label>
+            <p class="help" id="nicknames-help">
+              Treats first names on the nickname list below as one name, such as "Bob" and
+              "Robert", when matching the same person at the same company. It needs the first
+              name column. Company names and full names are left alone. It is off unless you
+              tick it.
+            </p>
+          </div>
           <div class="field">
             <label for="ignore-list">Never match on these values</label>
             <textarea id="ignore-list" rows="3" spellcheck="false" autocomplete="off" aria-describedby="ignore-help"></textarea>
@@ -172,6 +182,64 @@
               Not matched on. It is used to make each group's key, so a decision you saved still
               fits after a record has been edited.
             </p>
+          </div>
+        </div>
+        <div class="expected">
+          <h3 id="nicknames-title">Nickname list</h3>
+          <p class="help">
+            Used only while "Also match nicknames in the first name column" is ticked. Each line
+            holds first names that are treated as one name. The list starts as a short set of
+            common English short forms. Change it, add your own lines, or paste a list of your
+            own. It stays in this page.
+          </p>
+          <p id="nicknames-now" class="help" role="status"></p>
+          <details id="nicknames-details">
+            <summary>Edit the nickname list</summary>
+            <div class="field">
+              <label for="nickname-list">First names that stand for the same name</label>
+              <textarea id="nickname-list" rows="8" spellcheck="false" autocomplete="off" aria-describedby="nickname-help"></textarea>
+              <p class="help" id="nickname-help">
+                One set on each line, with a comma between the names, such as "Bob, Robert" or
+                "Liz, Beth, Elizabeth". Capitals and accents are ignored. Two lines that share a
+                name are joined, so keep a short form that stands for two different names off
+                the list. Up to 500 lines of up to 8 names.
+              </p>
+              <div class="actions">
+                <button type="button" id="nickname-apply" class="button">Apply nickname list</button>
+                <button type="button" id="nickname-starter" class="button">Put the starter list back</button>
+                <button type="button" id="nickname-clear" class="button">Clear the list</button>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="expected">
+          <h3 id="preview-title">Preview the match options</h3>
+          <p class="help">
+            See what each option would give before you switch it. The page compares the file
+            again with one choice changed at a time: each tick box above switched the other way,
+            and each column switched off, or on where its header was found. It counts the
+            duplicate groups and the records in them. Nothing on the page changes.
+          </p>
+          <div class="actions">
+            <button type="button" id="preview-run" class="button" aria-describedby="preview-status">Preview the match options</button>
+          </div>
+          <p id="preview-status" class="help" role="status"></p>
+          <div id="preview-results" hidden>
+            <div class="table-wrap">
+              <table aria-labelledby="preview-title">
+                <thead>
+                  <tr>
+                    <th scope="col">Option</th>
+                    <th scope="col">Would be</th>
+                    <th scope="col">Groups</th>
+                    <th scope="col">Strong matches</th>
+                    <th scope="col">Records in groups</th>
+                    <th scope="col">Against the choices now</th>
+                  </tr>
+                </thead>
+                <tbody id="preview-rows"></tbody>
+              </table>
+            </div>
           </div>
         </div>
         <div class="expected">
@@ -238,6 +306,7 @@
         <p id="truncated" class="help" hidden></p>
         <p id="free-mail" class="help" hidden></p>
         <p id="ignored-note" class="help" hidden></p>
+        <p id="nicknames-note" class="help" hidden></p>
         <div id="too-common" class="notice" hidden>
           <p class="help" id="too-common-intro"></p>
           <ul id="too-common-list" class="help"></ul>
@@ -378,6 +447,43 @@
           <textarea id="copy-text" rows="8" readonly spellcheck="false"></textarea>
           <p class="help">The browser did not allow a copy. Select the text above and copy it yourself.</p>
         </div>
+
+        <details id="outmap">
+          <summary>Columns of the merged records file</summary>
+          <p class="help">
+            "Download merged records" saves the columns of your file under their own names, in
+            the file's order, after eight audit columns. To match the import names of your CRM,
+            type the name each column should be saved under, and move a column up or down to
+            change the order. A name left blank keeps the name in the file. Only the saved file
+            changes. The page, the other downloads and your file are left as they are.
+          </p>
+          <div class="check">
+            <input id="outmap-drop" type="checkbox" aria-describedby="outmap-drop-help" />
+            <label for="outmap-drop">Leave out the audit columns</label>
+            <p class="help" id="outmap-drop-help">
+              The eight columns this page adds in front: Group, Match, Decision, Kept row, Merged
+              rows, Fields filled from other rows, Conflicting fields and Fields chosen by a keep
+              rule. Leave them out for a file that goes straight into an import.
+            </p>
+          </div>
+          <p id="outmap-now" class="help" role="status"></p>
+          <ol id="outmap-columns" class="outmap-columns" aria-label="Columns of the merged records file, in the order saved"></ol>
+          <div class="actions">
+            <button type="button" id="outmap-save" class="button">Save column mapping</button>
+            <button type="button" id="outmap-reset" class="button">Put the columns back</button>
+          </div>
+          <div class="field" id="outmap-field">
+            <label for="outmap-file">Load a column mapping (JSON)</label>
+            <input id="outmap-file" type="file" accept=".json,application/json" />
+          </div>
+          <p class="help">
+            "Save column mapping" saves the names, the order and the audit choice as a small JSON
+            file, and nothing from your records. Load it back here for the next export with the
+            same columns. The file is read in your browser and never uploaded.
+          </p>
+          <p id="outmap-status" class="help" role="status"></p>
+          <p id="outmap-error" class="error" role="alert" hidden></p>
+        </details>
 
         <div id="review-help">
           <p class="help">
@@ -602,12 +708,15 @@
     <script src="match.js"></script>
     <script src="keys.js"></script>
     <script src="ignore.js"></script>
+    <script src="nicknames.js"></script>
     <script src="health.js"></script>
     <script src="merge.js"></script>
     <script src="breakdown.js"></script>
     <script src="review.js"></script>
     <script src="explain.js"></script>
     <script src="compare.js"></script>
+    <script src="preview.js"></script>
+    <script src="outmap.js"></script>
     <script src="sample.js"></script>
     <script src="app.js"></script>
   </body>

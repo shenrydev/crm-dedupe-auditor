@@ -72,6 +72,15 @@
     // text it was read from.
     ignore: { values: [], unusable: 0, over: 0 },
     ignoreText: "",
+    // The nickname list as it was read for the comparison on screen, the text
+    // it was read from, and how many first names were compared as another.
+    nicknames: { lines: [], unusable: 0, over: 0 },
+    nicknameText: "",
+    swapped: 0,
+    // The lines of the last preview of the match options, or null.
+    preview: null,
+    // How the columns of the merged records file are named and ordered.
+    outmap: null,
     // The decision changes made so far, so the last action can be undone.
     // Held in the page's memory, like the decisions themselves.
     history: window.DedupeReview.createHistory(),
@@ -229,6 +238,7 @@
     showError("decisions-error", "");
     buildExpected();
     buildRules();
+    buildOutmap();
     var dateGuess = window.DedupeMatch.guessDateColumn(parsed.headers);
     dates.value = String(dateGuess === -1 ? 0 : dateGuess);
     byId("size-filter").value = "any";
@@ -423,6 +433,8 @@
     if (workerBusy) stopWorker();
     cancelSide("cross");
     cancelSide("trend");
+    // A preview counted with the earlier choices no longer says what is so.
+    clearPreview(state.preview ? "The choices changed, so the preview was put away. Press the button to count again." : "");
     var map = mapping();
     var used = TYPES.filter(function (type) {
       return map[type] >= 0;
@@ -440,10 +452,14 @@
     state.records = records;
     state.ignoreText = byId("ignore-list").value;
     state.ignore = window.DedupeIgnore.read(state.ignoreText);
+    state.nicknameText = byId("nickname-list").value;
+    state.nicknames = window.DedupeNicknames.read(state.nicknameText);
+    refreshNicknames();
     var options = {
       closeNames: byId("close-names").checked && map.name >= 0,
       emailDomains: emailDomains(map),
       ignore: state.ignore.values,
+      nicknames: nicknameLines(map),
     };
     // Kept so a group can be explained later with the choices it was found with.
     state.compared = options;
@@ -473,6 +489,9 @@
       event.data.result.groups.forEach(function (group, index) {
         group.key = event.data.keys[index];
       });
+      // How many first names were compared as another name. The worker does
+      // not say, so they are counted here, and only when the list is in use.
+      state.swapped = options.nicknames.length > 0 ? window.DedupeNicknames.apply(records, options.nicknames).cells : 0;
       finish(event.data.result, map, moveFocus, event.data.fill);
     };
     worker.onerror = function (event) {
@@ -507,9 +526,12 @@
   function compareHere(ticket, records, options, map, moveFocus) {
     function work() {
       if (ticket !== pending) return;
-      // Values on the ignore list are left out of the comparison. The group
-      // keys are still made from the records as they are in the file.
-      state.result = window.DedupeMatch.findDuplicates(window.DedupeIgnore.apply(records, options.ignore).records, window.DedupeIgnore.forMatching(options, options.ignore));
+      // First names on the nickname list are compared as one name, and values
+      // on the ignore list are left out of the comparison. The group keys are
+      // still made from the records as they are in the file.
+      var named = window.DedupeNicknames.apply(records, options.nicknames);
+      state.swapped = named.cells;
+      state.result = window.DedupeMatch.findDuplicates(window.DedupeIgnore.apply(named.records, options.ignore).records, window.DedupeIgnore.forMatching(options, options.ignore));
       assignKeys();
       finish(state.result, map, moveFocus);
     }
@@ -768,6 +790,305 @@
     run(false);
   }
 
+  // The lines of the nickname list in force: none unless the box is ticked
+  // and a first name column is picked.
+  function nicknameLines(map) {
+    return byId("nicknames").checked && map.firstName >= 0 ? state.nicknames.lines : [];
+  }
+
+  // Says what the nickname list in the box holds and whether it is in use.
+  function refreshNicknames() {
+    var read = window.DedupeNicknames.read(byId("nickname-list").value);
+    var compiled = window.DedupeNicknames.compile(read.lines);
+    var ticked = byId("nicknames").checked;
+    var picked = state.headers.length > 0 && Number(byId("col-firstName").value) >= 0;
+    byId("nicknames-now").textContent =
+      (ticked
+        ? picked
+          ? "Nicknames are on. "
+          : "Nicknames are ticked, but no First name column is picked, so the list is not used. "
+        : "Nicknames are off. ") +
+      "The list holds " + plural(read.lines.length, "line", "lines") + " and " + plural(compiled.names, "first name", "first names") + "." +
+      (compiled.joined > 0
+        ? " " + plural(compiled.joined, "line shares", "lines share") + " a name with an earlier line and " + (compiled.joined === 1 ? "is" : "are") + " joined to it."
+        : "") +
+      (read.unusable > 0
+        ? " " + plural(read.unusable, "line", "lines") + " could not be used: a line needs two different names, at most " +
+          window.DedupeNicknames.MAX_NAMES + ", each " + window.DedupeNicknames.MAX_LENGTH + " characters or fewer."
+        : "") +
+      (read.over > 0 ? " " + plural(read.over, "line", "lines") + " past the limit of " + window.DedupeNicknames.MAX_LINES + " were left off." : "");
+  }
+
+  // Says how many first names were compared as another name on the list.
+  function renderNicknames() {
+    var note = byId("nicknames-note");
+    var on = state.compared && state.compared.nicknames.length > 0;
+    note.hidden = !on;
+    note.textContent =
+      "Nicknames on: " + plural(state.swapped, "first name was", "first names were") +
+      " compared as another name on the nickname list. The companion command line tool has no nickname option, so its groups can differ from these.";
+  }
+
+  // Takes the nickname list as it is in the box. Compares again when the
+  // list is in use and has changed since the last comparison.
+  function applyNicknames() {
+    refreshNicknames();
+    var text = byId("nickname-list").value;
+    if (text === state.nicknameText) return;
+    if (state.rows.length > 0 && byId("nicknames").checked) {
+      run(false);
+      return;
+    }
+    // Not in use: nothing to compare again, but the next preview counts with it.
+    state.nicknameText = text;
+    state.nicknames = window.DedupeNicknames.read(text);
+    clearPreview(state.preview ? "The nickname list changed, so the preview was put away. Press the button to count again." : "");
+  }
+
+  // The preview of the match options: the file compared again with one choice
+  // changed at a time, to say how many groups and records each would give.
+  // A large file is counted in the background worker, one line at a time.
+  var previewTurn = 0;
+  var PREVIEW_TICKS = { closeNames: "Names spelled almost the same", emailDomains: "Company email domain", nicknames: "Nicknames in the first name column" };
+
+  function clearPreview(message) {
+    previewTurn++;
+    state.preview = null;
+    byId("preview-results").hidden = true;
+    byId("preview-rows").textContent = "";
+    byId("preview-status").textContent = message || "";
+  }
+
+  // What a line of the preview is called, and what it switches the option to.
+  function previewWords(line, guess) {
+    if (line.kind === "now") return { option: "The choices now", would: "As chosen" };
+    if (line.kind === "tick") return { option: PREVIEW_TICKS[line.id], would: line.turns === "on" ? "Switched on" : "Switched off" };
+    var label = TYPE_LABELS[line.type];
+    // The column picked for it, or the one its header suggests when none is.
+    var at = Number(byId("col-" + line.type).value);
+    var header = state.headers[at >= 0 ? at : guess[line.type]];
+    return {
+      option: label.charAt(0).toUpperCase() + label.slice(1) + " column",
+      would: line.turns === "on" ? 'Matched on, with "' + header + '"' : 'Not used, in place of "' + header + '"',
+    };
+  }
+
+  function runPreview() {
+    var status = byId("preview-status");
+    if (!state.result) {
+      status.textContent = state.rows.length > 0 ? "Wait for the comparison to finish, or choose a column to match on, then press the button again." : "";
+      return;
+    }
+    clearPreview("");
+    var turn = previewTurn;
+    var guess = guessColumns(state.headers);
+    var lines = window.DedupePreview.plan(
+      mapping(),
+      { closeNames: byId("close-names").checked, emailDomains: byId("email-domains").checked, nicknames: byId("nicknames").checked },
+      guess,
+    );
+    // The lists as they were read for the comparison on screen.
+    var lists = { ignore: state.ignore.values, nicknames: state.nicknames.lines };
+    state.preview = lines;
+    var body = byId("preview-rows");
+    var cells = [];
+    lines.forEach(function (line) {
+      var words = previewWords(line, guess);
+      var row = make("tr");
+      row.appendChild(make("th", "", words.option));
+      row.appendChild(make("td", "", words.would));
+      var groups = make("td", "", line.available ? "Counting..." : "Pick a " + TYPE_LABELS[line.needs] + " column first");
+      var strong = make("td");
+      var records = make("td");
+      var change = make("td");
+      [groups, strong, records, change].forEach(function (cell) {
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+      cells.push({ groups: groups, strong: strong, records: records, change: change });
+    });
+    byId("preview-results").hidden = false;
+    // The lines that can be counted, by their place in the table.
+    var order = [];
+    lines.forEach(function (line, index) {
+      if (line.available) order.push(index);
+    });
+    var done = 0;
+    var now = null;
+    function answer(index, stats) {
+      if (index === 0) now = stats;
+      cells[index].groups.textContent = count.format(stats.groups);
+      cells[index].strong.textContent = count.format(stats.strongGroups);
+      cells[index].records.textContent = count.format(stats.recordsInGroups);
+      cells[index].change.textContent = index === 0 ? "" : window.DedupePreview.change(now, stats, function (value) { return count.format(value); });
+      done++;
+      if (done < order.length) return;
+      status.textContent =
+        "Counted " + plural(order.length - 1, "option", "options") + " over " + plural(state.rows.length, "record", "records") +
+        ". Nothing on the page was changed. Switch an option above to use it.";
+    }
+    // Counts the lines that are left in the page, one at a time, giving way
+    // to the page between them.
+    function here() {
+      if (turn !== previewTurn) return;
+      if (done >= order.length) return;
+      var index = order[done];
+      answer(index, window.DedupePreview.count(state.rows, lines[index].map, lines[index].ticks, lists));
+      setTimeout(here, 0);
+    }
+    if (state.rows.length < BUSY_FROM || typeof Worker === "undefined" || !startWorker()) {
+      status.textContent =
+        state.rows.length < BUSY_FROM ? "Counting..." : "Counting " + plural(order.length, "comparison", "comparisons") + " in the page. It will not respond well until they are done.";
+      requestAnimationFrame(function () {
+        setTimeout(here, 0);
+      });
+      return;
+    }
+    status.textContent =
+      "Counting " + plural(order.length, "comparison", "comparisons") + " of " + count.format(state.rows.length) + " records in the background. You can keep using the page.";
+    var ticket = ++pending;
+    var holds = workerHolds === state.loads;
+    function broke() {
+      stopWorker();
+      here();
+    }
+    workerBusy = true;
+    worker.onmessage = function (event) {
+      var reply = event.data;
+      if (reply.ticket !== ticket || turn !== previewTurn) return;
+      if (reply.failed || !reply.preview || reply.preview.index !== done) {
+        broke();
+        return;
+      }
+      answer(order[reply.preview.index], reply.preview.stats);
+      if (done >= order.length) workerBusy = false;
+    };
+    worker.onerror = function (event) {
+      event.preventDefault();
+      if (ticket !== pending || turn !== previewTurn) return;
+      broke();
+    };
+    // The lines to count, with the columns and tick boxes of each, the two
+    // lists, and the rows unless the worker already holds them.
+    worker.postMessage({
+      ticket: ticket,
+      preview: order.map(function (index) {
+        return { map: lines[index].map, ticks: lines[index].ticks };
+      }),
+      lists: lists,
+      held: holds,
+      rows: holds ? null : state.rows,
+    });
+  }
+
+  // The column mapping of the merged records file: one line for each column
+  // of the file, with the name it is saved under and buttons to move it.
+  var MAX_MAPPING_BYTES = 2 * 1024 * 1024;
+
+  function buildOutmap() {
+    state.outmap = window.DedupeOutmap.create(state.headers);
+    byId("outmap").open = false;
+    byId("outmap-drop").checked = false;
+    byId("outmap-status").textContent = "";
+    showError("outmap-error", "");
+    renderOutmap();
+  }
+
+  // Says what the mapping changes, and warns when two saved columns would
+  // have the same name.
+  function refreshOutmap() {
+    var found = window.DedupeOutmap.describe(state.outmap, state.headers);
+    var audit = found.dropAudit ? "The audit columns are left out." : "The " + window.DedupeOutmap.AUDIT.length + " audit columns come first.";
+    byId("outmap-now").textContent =
+      (found.renamed === 0 && found.moved === 0
+        ? "The " + plural(state.headers.length, "column", "columns") + " of the file are saved under their own names, in the file's order. "
+        : plural(found.renamed, "column", "columns") + " renamed, " + (found.moved === 0 ? "none moved" : count.format(found.moved) + " moved from where " + (found.moved === 1 ? "it is" : "they are") + " in the file") + ". ") +
+      audit +
+      (found.repeated.length > 0
+        ? " More than one saved column would be named " +
+          found.repeated
+            .slice(0, 3)
+            .map(function (name) {
+              return '"' + name + '"';
+            })
+            .join(", ") +
+          (found.repeated.length > 3 ? " and " + count.format(found.repeated.length - 3) + " more" : "") +
+          ". Most imports need every name once."
+        : "");
+  }
+
+  // focus: { source, way } puts the focus back on a move button of the column
+  // that was moved, since the list is built again.
+  function renderOutmap(focus) {
+    var list = byId("outmap-columns");
+    list.textContent = "";
+    var last = state.outmap.columns.length - 1;
+    var target = null;
+    state.outmap.columns.forEach(function (column, position) {
+      var header = state.headers[column.source];
+      var item = make("li", "outmap-row");
+      var label = make("label", "", header);
+      var input = make("input");
+      input.type = "text";
+      input.id = "outmap-name-" + column.source;
+      input.maxLength = window.DedupeOutmap.MAX_NAME;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.value = column.name;
+      input.placeholder = header;
+      label.htmlFor = input.id;
+      input.addEventListener("change", function () {
+        state.outmap = window.DedupeOutmap.rename(state.outmap, position, input.value, state.headers);
+        input.value = state.outmap.columns[position].name;
+        refreshOutmap();
+      });
+      item.appendChild(label);
+      item.appendChild(input);
+      var buttons = make("span", "outmap-moves");
+      [
+        { way: -1, text: "Up", off: position === 0 },
+        { way: 1, text: "Down", off: position === last },
+      ].forEach(function (choice) {
+        var button = make("button", "button", choice.text);
+        button.type = "button";
+        button.disabled = choice.off;
+        button.setAttribute("aria-label", "Move " + header + " " + (choice.way < 0 ? "up" : "down"));
+        button.addEventListener("click", function () {
+          state.outmap = window.DedupeOutmap.move(state.outmap, position, choice.way);
+          renderOutmap({ source: column.source, way: choice.way });
+          byId("outmap-status").textContent = header + " is now column " + count.format(position + choice.way + 1) + " of " + count.format(last + 1) + ".";
+        });
+        buttons.appendChild(button);
+        if (focus && focus.source === column.source && (focus.way === choice.way || target === null) && !choice.off) target = button;
+      });
+      item.appendChild(buttons);
+      list.appendChild(item);
+    });
+    refreshOutmap();
+    if (target) target.focus();
+  }
+
+  // Reads a column mapping saved from this page and puts it on the columns
+  // of the file on screen. Only names, the order and the audit choice are read.
+  function loadOutmap(text, fileName) {
+    if (!state.outmap) return;
+    var read = window.DedupeOutmap.parse(text, state.headers);
+    if (!read.ok) {
+      byId("outmap-status").textContent = "";
+      showError("outmap-error", read.message);
+      return;
+    }
+    showError("outmap-error", "");
+    state.outmap = read.mapping;
+    byId("outmap-drop").checked = read.mapping.dropAudit;
+    renderOutmap();
+    byId("outmap-status").textContent =
+      "Loaded " + fileName + ": " + plural(read.matched, "column", "columns") + " of this file named and ordered." +
+      (read.unknown > 0 ? " " + plural(read.unknown, "column", "columns") + " in the mapping " + (read.unknown === 1 ? "is" : "are") + " not in this file and " + (read.unknown === 1 ? "was" : "were") + " left out." : "") +
+      (read.added > 0 ? " " + plural(read.added, "column", "columns") + " of this file " + (read.added === 1 ? "is" : "are") + " not in the mapping and " + (read.added === 1 ? "follows" : "follow") + " at the end." : "") +
+      (read.skipped > 0 ? " " + plural(read.skipped, "entry", "entries") + " could not be read." : "");
+  }
+
   // Steps 4 and 5 each take one more file. Their large jobs are done in a
   // second copy of the same worker, so the rows the first copy holds for the
   // main file are left alone. Each job has a way to be done in the page too,
@@ -1011,7 +1332,7 @@
     var base = state.records;
     var incoming = toRecords(cross.rows, cross.map);
     // The ignore list holds for the second file too.
-    var options = { emailDomains: emailDomains(mapping()), ignore: state.ignore.values };
+    var options = { emailDomains: emailDomains(mapping()), ignore: state.ignore.values, nicknames: nicknameLines(mapping()) };
     function here() {
       return window.DedupeCompare.check(base, incoming, options);
     }
@@ -1133,8 +1454,8 @@
     byId("cross-more").textContent = "Show " + Math.min(PAGE, left) + " more rows (" + count.format(left) + " left)";
   }
 
-  function download(rows, fileName) {
-    var blob = new Blob(["\ufeff" + window.DedupeCsv.serialize(rows)], { type: "text/csv;charset=utf-8" });
+  // Saves a file built in the page straight to the device.
+  function saveFile(blob, fileName) {
     var url = URL.createObjectURL(blob);
     var link = make("a");
     link.href = url;
@@ -1145,6 +1466,19 @@
     setTimeout(function () {
       URL.revokeObjectURL(url);
     }, 1000);
+  }
+
+  // Every CSV download goes through here, where formula cells are neutralized.
+  function download(rows, fileName) {
+    saveFile(new Blob(["\ufeff" + window.DedupeCsv.serialize(rows)], { type: "text/csv;charset=utf-8" }), fileName);
+  }
+
+  // The one download that is not CSV: the column mapping, as JSON text. It
+  // holds column names and nothing from the records.
+  function saveOutmap() {
+    if (!state.outmap) return;
+    saveFile(new Blob([window.DedupeOutmap.serialize(state.outmap, state.headers)], { type: "application/json" }), "merged-records-columns.json");
+    byId("outmap-status").textContent = "Column mapping saved as merged-records-columns.json.";
   }
 
   function exportCross() {
@@ -1709,6 +2043,23 @@
           (found.partial ? " Some values are on only part of the group." : ""),
       ),
     );
+    if (found.swapped) {
+      container.appendChild(
+        make(
+          "p",
+          "help",
+          "Nicknames: " +
+            found.swapped
+              .slice(0, MAX_OTHERS)
+              .map(function (swap) {
+                return "the first name on row " + swap.row + " (" + swap.from + ") was compared as " + swap.to;
+              })
+              .join(", ") +
+            (found.swapped.length > MAX_OTHERS ? ", and " + count.format(found.swapped.length - MAX_OTHERS) + " more" : "") +
+            ".",
+        ),
+      );
+    }
   }
 
   // Puts a short Markdown summary of the audit on the clipboard when the
@@ -1944,6 +2295,7 @@
     });
 
     renderIgnored();
+    renderNicknames();
     // A summary copied earlier is about an earlier comparison.
     byId("copy-status").textContent = "";
     byId("copy-fallback").hidden = true;
@@ -1951,6 +2303,7 @@
 
     byId("group-tools").hidden = stats.groups === 0;
     byId("map-note").hidden = stats.groups === 0;
+    byId("outmap").hidden = stats.groups === 0;
     refreshMapNote();
     byId("review-help").hidden = stats.groups === 0;
     renderDecisionCounts();
@@ -2236,7 +2589,8 @@
         ].concat(result.values),
       );
     });
-    download(rows, "merged-records.csv");
+    // The columns are saved under the names and in the order of the column mapping.
+    download(window.DedupeOutmap.apply(state.outmap, rows, state.headers), "merged-records.csv");
   }
 
   // One row per record to merge away: the ID of the record that stays and the
@@ -2345,6 +2699,51 @@
   byId("email-domains").addEventListener("change", function () {
     if (state.rows.length > 0) run(false);
   });
+  byId("nicknames").addEventListener("change", function () {
+    refreshNicknames();
+    if (state.rows.length > 0) run(false);
+  });
+  byId("nickname-list").addEventListener("change", applyNicknames);
+  byId("nickname-apply").addEventListener("click", applyNicknames);
+  byId("nickname-starter").addEventListener("click", function () {
+    byId("nickname-list").value = window.DedupeNicknames.STARTER.join("\n");
+    applyNicknames();
+  });
+  byId("nickname-clear").addEventListener("click", function () {
+    byId("nickname-list").value = "";
+    applyNicknames();
+  });
+  byId("preview-run").addEventListener("click", runPreview);
+  byId("outmap-drop").addEventListener("change", function () {
+    if (!state.outmap) return;
+    state.outmap = window.DedupeOutmap.dropAudit(state.outmap, byId("outmap-drop").checked);
+    refreshOutmap();
+  });
+  byId("outmap-save").addEventListener("click", saveOutmap);
+  byId("outmap-reset").addEventListener("click", function () {
+    if (!state.outmap) return;
+    buildOutmap();
+    byId("outmap").open = true;
+    byId("outmap-status").textContent = "The columns are back under their own names, in the file's order, with the audit columns.";
+  });
+  byId("outmap-file").addEventListener("change", function (event) {
+    var file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    byId("outmap-status").textContent = "";
+    if (file.size > MAX_MAPPING_BYTES) {
+      showError("outmap-error", "That file is too large to be a column mapping. Check that you picked the right one.");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      loadOutmap(String(reader.result), file.name);
+    };
+    reader.onerror = function () {
+      showError("outmap-error", "That file could not be read.");
+    };
+    reader.readAsText(file);
+  });
   byId("ignore-list").addEventListener("change", applyIgnore);
   byId("ignore-apply").addEventListener("click", applyIgnore);
   byId("cross-file").addEventListener("change", function (event) {
@@ -2448,4 +2847,9 @@
   byId("export-map").addEventListener("click", exportMap);
   byId("export-fill").addEventListener("click", exportFill);
   byId("export-decisions").addEventListener("click", exportDecisions);
+  // The nickname box starts with the starter list. The list is off until ticked.
+  byId("nickname-list").value = window.DedupeNicknames.STARTER.join("\n");
+  state.nicknameText = byId("nickname-list").value;
+  state.nicknames = window.DedupeNicknames.read(state.nicknameText);
+  refreshNicknames();
 })();

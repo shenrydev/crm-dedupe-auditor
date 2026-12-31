@@ -1,13 +1,14 @@
 // Reads and compares a large file away from the page, so the page stays usable
 // while it works. It loads the same csv.js, match.js, keys.js, ignore.js,
-// compare.js and health.js the page uses.
+// nicknames.js, compare.js, health.js and preview.js the page uses.
 // It is given CSV text or records, sends back rows, groups with how full
-// each column is inside and outside them, the matches of a second file or the
-// change since an earlier export, and does nothing else:
+// each column is inside and outside them, the matches of a second file, the
+// change since an earlier export or the counts of a preview of the match
+// options, and does nothing else:
 // no network, no storage, no files.
 "use strict";
 
-importScripts("csv.js", "match.js", "keys.js", "ignore.js", "compare.js", "health.js");
+importScripts("csv.js", "match.js", "keys.js", "ignore.js", "nicknames.js", "compare.js", "health.js", "preview.js");
 
 // How many rows go back to the page in one message, so the page takes them in
 // short steps and never stops for long.
@@ -60,9 +61,11 @@ function compare(job) {
           })
         : null;
   }
-  // Values on the ignore list are left out of the comparison. The keys are
-  // still made from the records as they are in the file.
-  var compared = self.DedupeIgnore.apply(records, job.options ? job.options.ignore : null).records;
+  // First names on the nickname list are compared as one name, and values on
+  // the ignore list are left out of the comparison. The keys are still made
+  // from the records as they are in the file.
+  var named = self.DedupeNicknames.apply(records, job.options ? job.options.nicknames : null).records;
+  var compared = self.DedupeIgnore.apply(named, job.options ? job.options.ignore : null).records;
   var result = self.DedupeMatch.findDuplicates(compared, self.DedupeIgnore.forMatching(job.options || {}, job.options ? job.options.ignore : null));
   var keys = result.groups.map(function (group) {
     return self.DedupeKeys.groupKey(
@@ -88,10 +91,21 @@ function trend(job) {
   self.postMessage({ ticket: job.ticket, trend: self.DedupeCompare.trend(job.then, job.now, job.options) });
 }
 
+// What each match option would give: one answer for each line asked for,
+// counted over the rows held here or the rows sent along.
+function preview(job) {
+  var rows = job.held ? held : job.rows;
+  if (!Array.isArray(rows)) throw new Error("no rows");
+  job.preview.slice(0, self.DedupePreview.MAX_VARIANTS).forEach(function (line, index) {
+    self.postMessage({ ticket: job.ticket, preview: { index: index, stats: self.DedupePreview.count(rows, line.map, line.ticks, job.lists) } });
+  });
+}
+
 self.onmessage = function (event) {
   var job = event.data;
   try {
     if (typeof job.text === "string") readText(job);
+    else if (Array.isArray(job.preview)) preview(job);
     else if (job.incoming) crossCheck(job);
     else if (job.then) trend(job);
     else compare(job);

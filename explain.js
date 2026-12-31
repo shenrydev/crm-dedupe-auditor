@@ -12,6 +12,7 @@
   var inNode = typeof module !== "undefined" && module.exports;
   var match = inNode ? require("./match.js") : root.DedupeMatch;
   var ignore = inNode ? require("./ignore.js") : root.DedupeIgnore;
+  var nicknames = inNode ? require("./nicknames.js") : root.DedupeNicknames;
 
   // The most groups, rows of one group and reasons of one group in a summary,
   // and the longest one value may be.
@@ -32,21 +33,27 @@
   // group: one group from the matching, with members and reasons.
   // records: the records the file was compared as, one for each row.
   // options: the choices of the comparison on screen:
-  //   { emailDomains, ignore: the values on the ignore list }.
+  //   { emailDomains, ignore: the values on the ignore list,
+  //     nicknames: the lines of the nickname list, when it is switched on }.
   // Only the group's own records are looked at, so this costs the same in a
   // file of 200 rows and one of 200,000.
-  // Returns { ties: [{ type, label, value, rows, text }], partial }.
+  // Returns { ties: [{ type, label, value, rows, text }], partial, swapped }.
   // rows are numbered as a spreadsheet shows them: the header is row 1.
   // partial is true when some value ties only part of the group.
+  // swapped: [{ row, from, to }] the records whose first name was compared
+  // as another name on the nickname list. Left out when there are none.
   function groupWhy(group, records, options) {
     var values = options ? options.ignore : null;
-    // The group's records, with ignored cells emptied the way the comparison did.
-    var own = ignore.apply(
-      group.members.map(function (member) {
-        return records[member] || {};
-      }),
-      values,
-    ).records;
+    var mine = group.members.map(function (member) {
+      return records[member] || {};
+    });
+    var lines = options ? options.nicknames : null;
+    var swapped = nicknames.swaps(mine, lines).map(function (swap) {
+      return { row: group.members[swap.index] + 2, from: swap.from, to: swap.to };
+    });
+    // The group's records, with nicknames swapped and ignored cells emptied
+    // the way the comparison did.
+    var own = ignore.apply(nicknames.apply(mine, lines).records, values).records;
     var local = {
       members: group.members.map(function (member, position) {
         return position;
@@ -68,7 +75,11 @@
         text: tie.label + " " + tie.value + " on rows " + listRows(rows),
       };
     });
-    return { ties: ties, partial: partial };
+    var found = { ties: ties, partial: partial };
+    // Left out when no first name was swapped, so the answer is what it was
+    // before there was a nickname list.
+    if (swapped.length > 0) found.swapped = swapped;
+    return found;
   }
 
   // Characters that can hide or reorder text. They become spaces.
