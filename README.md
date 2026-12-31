@@ -6,7 +6,7 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 
 **[Try the live demo](https://shenrydev.github.io/crm-dedupe-auditor/)**
 
-[![The auditor results on its sample file with two values ignored: 6 duplicate groups holding 12 records, the search and filters, the copy summary button, the bulk merge button, and one group with its suggested record to keep explained and "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
+[![The auditor results on its sample file with two values ignored: 6 duplicate groups holding 12 records, the search and filters, the copy summary button, the closed "Columns of the merged records file" section, the bulk merge button, and one group with its suggested record to keep explained and "Why these matched" open, listing the cleaned values its two records share](docs/screenshot.png)](https://shenrydev.github.io/crm-dedupe-auditor/)
 
 ## What it does
 
@@ -19,6 +19,8 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Catches near-miss spellings, if you ask:** tick one box to also match "Lantern Fish" with "Lanternfish" and names one typed letter apart.
 - **Matches people, not just companies:** pick first name, last name, and company to find the same person at the same company in a contact or lead list.
 - **Matches street addresses:** "100 Main Street, Suite 200" and "100 main st. #200" are the same address when the postal code or city agrees. A shared address on its own is always "Needs review".
+- **Matches nicknames, if you ask:** tick one box and `Bob` and `Robert` count as the same first name when matching the same person at the same company. The list of names is yours to change: add lines, remove lines, or paste your own. It is off by default.
+- **Previews the match options:** one button counts what each option would give before you switch it: similar names, company email domain and nicknames switched the other way, and each column switched off or on. For each it shows the duplicate groups, the strong matches, the records in groups, and the change against the choices now.
 - **Handles free mailboxes:** tick one box to also match on company email domain. Free mailboxes from public email providers are never treated as a company.
 - **Takes an ignore list:** type the values that should never link two records, such as a shared switchboard number or a generic mailbox. The results say how many values were ignored.
 - **Matches a second file against the first:** load a lead list next to your contacts, or a list you are about to import, as CSV or .xlsx. Each row is marked "Already in your file" or "New", with every record it matches and why. Download the checked list, or the matched pairs with the record ID from each file.
@@ -36,13 +38,16 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 - **Exports the groups:** download a CSV with every original column plus group number, confidence, reason, suggested action, group key, and your decision.
 - **Lets you set keep rules:** for any column, choose the longest value, the newest or oldest record's value, the most common value, or the first one filled in. The merge preview and the merged records follow the rules.
 - **Exports the merged records:** download one row for each group with the merged values and a list of the fields in conflict.
+- **Maps the merged file to your import names:** rename the columns of `merged-records.csv`, move them up or down, and leave out the audit columns, so the file matches the column names your CRM import expects. Save the mapping as a small JSON file and load it back for the next export.
 - **Exports a merge map:** pick the record ID column and download one row for each record to merge away, with the ID of the record it goes into and why that record was chosen, ready for a bulk merge by ID.
 - **Stays usable on large files:** a large CSV file is read and compared in the background, so the page keeps responding while it works.
 - **Copies a summary as Markdown:** one button puts a short summary on your clipboard to paste into a ticket or a message: the file name, rows read, groups by confidence, match reasons with counts, the ignore list count, the first 20 groups with their rows and reasons, and the fill rate of each column. Every value from your file is escaped, so it cannot add formatting, HTML or a live link.
 - **Prints a summary:** one button prints the numbers, the data health table, and the groups on a clean page.
 - **Read only:** it never touches your CRM. You decide what to merge.
 
-Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Group 1 says "Suggested keep: row 2. Most filled cells: 10 of 10, against 9 on row 4." Groups 7 and 8 are ties at 10 of 10, so each keeps the record that comes first and says so. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review, each with why its winner was chosen. Open "Field fill rates" and the page says "27 records: 16 in a duplicate group, 11 outside": Website is filled on 21 of 27 records (77.8%), on 14 of the 16 in a group (87.5%) and on 7 of the 11 outside (63.6%). Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge." Press "Try it with a sample list" in step 4 and 4 of its 8 rows are already in the file, in 5 matched pairs: row 2 of the list matches rows 2 and 4 of the file. Press "Try it with a sample earlier export" in step 5 and the page says "Duplicates are growing: 6 groups in the earlier export, 8 now", with 3 new groups, 1 resolved, 1 changed and 4 unchanged.
+Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Group 1 says "Suggested keep: row 2. Most filled cells: 10 of 10, against 9 on row 4." Groups 7 and 8 are ties at 10 of 10, so each keeps the record that comes first and says so. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review, each with why its winner was chosen. Open "Field fill rates" and the page says "27 records: 16 in a duplicate group, 11 outside": Website is filled on 21 of 27 records (77.8%), on 14 of the 16 in a group (87.5%) and on 7 of the 11 outside (63.6%). Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge." Press "Try it with a sample list" in step 4 and 4 of its 8 rows are already in the file, in 5 matched pairs: row 2 of the list matches rows 2 and 4 of the file. Press "Try it with a sample earlier export" in step 5 and the page says "Duplicates are growing: 6 groups in the earlier export, 8 now", with 3 new groups, 1 resolved, 1 changed and 4 unchanged. Press "Preview the match options" and the page says "Counted 9 options over 27 records": the choices now give 8 groups, 5 strong matches and 16 records in groups, similar names switched on would give 9 groups and 18 records ("1 more group, 2 more records"), the company email domain switched on gives "No change", and the name column switched off gives 7 groups, 4 strong matches and 14 records. Open "Columns of the merged records file", type `Name` for Account Name and `External ID` for Account ID, move Account ID down once and tick "Leave out the audit columns", and `merged-records.csv` starts with `Name,External ID,Website,Phone` in place of the eight audit columns and `Account ID,Account Name`.
+
+Nicknames need a contact list, so here is a made-up one of 9 people with First Name, Last Name, Company, Email and Phone columns. It holds `Bob Marsh` and `Robert Marsh` at one company with one phone number, `Liz Okafor` and `Elizabeth Okafor` at one company, `William Ashgrove` and `Bill Ashgrove` at one company, and `Tom Reyes` and `Tomas Reyes` at one company. With nicknames off the page finds 1 group holding 2 records, by the shared phone number. Tick "Also match nicknames in the first name column" and it finds 3 groups holding 6 records, 1 of them a strong match, and says "Nicknames on: 4 first names were compared as another name on the nickname list". Tom and Tomas stay apart, because that pair is not on the starter list. Add the line `Tom, Tomas` and there are 4 groups.
 
 ## Use it
 
@@ -120,6 +125,42 @@ For contacts and leads, pick the first name, last name, and company columns. Two
 - A person match on its own is "Needs review". With a second shared value, such as a phone, it is a strong match.
 - When a file has first and last name columns, the Name picker starts as "Not used". Matching a contact list on company name alone would group every colleague.
 
+**Nicknames (optional)**
+
+Tick "Also match nicknames in the first name column" and first names on the nickname list are treated as one name when the page matches the same person at the same company. `Bob Marsh` and `Robert Marsh` at the same company then match.
+
+- The list is under "Nickname list" in step 2. Each line holds names that stand for the same first name, with a comma between them, such as `Bob, Robert` or `Liz, Beth, Elizabeth`. A semicolon, an equals sign or a tab works too. Capitals and accents are ignored.
+- It starts as a short list of 53 lines of common English short forms. Change it, add lines, remove lines, or paste a list of your own. "Put the starter list back" and "Clear the list" do what they say. Press "Apply nickname list" or leave the box to use your changes.
+- Only the first name column is touched, and only for the comparison. The last name and the company still have to agree. Company names and full names in the Name column are left alone, so `Bob's Diner` and `Robert's Diner` do not match.
+- A nickname match is a person match like any other: "Needs review" on its own, and a strong match with a second shared value such as a phone number.
+- The reason on the group shows the name the line stands for, which is the longest name on the line: `robert marsh at harbor and pine logistics`. Open "Why these matched" and the page says which rows were compared under another name, such as "the first name on row 2 (bob) was compared as robert".
+- Two lines that share a name are joined, so every name on both stands for one name. `Al, Albert` and `Al, Alan` together would make Albert and Alan the same name. Keep a short form that stands for two different names off the list. The starter list has no name on two lines, and the page says how many lines are joined.
+- A line needs two different names. A line with one name, more than 8 names, or a name longer than 40 characters cannot be used, and the page says how many of those there were. The list takes up to 500 lines.
+- The list holds for the second file in step 4 and the earlier export in step 5 too.
+- Group keys are made from the records as they are in the file. A group that is the same with nicknames on keeps its key, so a saved decision still fits.
+- The list is held in the page's memory only. It stays while you load another file, and is gone when you reload the page.
+- The [Dedupe CLI](https://github.com/shenrydev/Dedupe-CLI) has no nickname option, and neither has the shared matching engine. The names are swapped in this page before the engine compares the records. So with nicknames on, this page can find groups the command line tool does not, and a groups file from one will not line up with the other. Leave it off when the two have to agree. It is off by default.
+
+**Preview the match options**
+
+Press "Preview the match options" in step 2 to see what each option would give before you switch it. The page compares the file again with one choice changed at a time and fills in a table.
+
+| Line | What is changed |
+|---|---|
+| The choices now | Nothing. These are the numbers the results show |
+| Names spelled almost the same | The tick box, switched the other way |
+| Company email domain | The tick box, switched the other way |
+| Nicknames in the first name column | The tick box, switched the other way |
+| One line for each column | A column in use is switched off. A column that is "Not used" is switched on, with the column its header suggests |
+
+- Each line gives the duplicate groups, the strong matches and the records in groups, and says how that differs from the choices now, such as "1 more group, 2 more records" or "No change".
+- A line that cannot be counted says which column to pick first. Similar names need the name column, the company email domain needs the email column, nicknames need the first name column, and city and postal code need the street address.
+- A column that is "Not used" and has no header the page can guess is left out of the table.
+- Every line uses the ignore list and the nickname list as they were for the results on screen.
+- Nothing on the page changes. To use an option, switch it yourself. When you do, the preview is put away, because its numbers no longer start from the choices on screen.
+- Each line is a full comparison, so a preview of a large file takes several times as long as the comparison did. For a file of 20,000 records or more it is counted in the background worker, one line at a time, and the table fills in as the answers arrive.
+- The lines are counted one change at a time. Two options switched together can give something other than the two changes added up.
+
 **Company email domain (optional)**
 
 Tick "Also match on company email domain" to link records whose emails share a domain, such as `ap@brightwell.example` and `sales@brightwell.example`. Free mailboxes from public email providers are skipped, including their country versions. The list is in `match.js`. A shared domain never makes a strong match. Use it for account lists. In a list of people it groups colleagues. It is off by default.
@@ -158,7 +199,7 @@ Step 4 on the page takes a second file: a lead list next to the contacts in the 
 - "Matches rows" lists every record in the first file the row matches, up to 25. Past that the page says how many more there are.
 - Similar-name matching is not used here. Only exact matches after cleaning.
 - A value on more than 25 records in the first file is ignored, the same as in the main check.
-- Values on the ignore list are left out here too.
+- Values on the ignore list are left out here too, and nicknames are matched here when they are switched on.
 - "Download the checked list" saves `checked-list.csv`: the rows shown, each with its status, the first row it matched, the reason, and all the rows it matched.
 - "Download matched pairs" saves `matched-pairs.csv`: one row for each pair, whatever the filter shows.
 
@@ -187,7 +228,7 @@ Step 5 takes an export of the same records taken earlier, such as last quarter's
 - "Growing" and "shrinking" go by the number of groups. When that is level, they go by the number of records in a group. When the two move opposite ways, neither word is used and the page says both, such as "Fewer duplicate groups, but more records in them: 2 groups holding 4 records in the earlier export, 1 group holding 5 records now". That happens when two pairs are joined into one group of five by a new record.
 - The table has a row for every group: its status, its number in the results above, the records it held then and now, the rows in each file, and why it matched. The note says how many of its records were not in the earlier export, and how many are no longer in the file. A resolved group with a record no longer in the file was most likely merged. One with every record still there was fixed some other way.
 - The columns chosen in step 2 are found in the earlier export by their headers, capitals ignored. If one is missing, the page names it and compares nothing.
-- The same matching choices are used for both exports: similar names, company email domain, and the ignore list. Change one and the comparison runs again.
+- The same matching choices are used for both exports: similar names, company email domain, nicknames, and the ignore list. Change one and the comparison runs again.
 - Pick a "Record ID column" in step 2 and records are told apart by their ID. Without one they are told apart by their cleaned values, so a record edited since the earlier export counts as a different record, and two records with the same cleaned values cannot be told from each other. They are still counted one by one, so an exact copy added to a group shows as one record not in the earlier export.
 - Decisions play no part. A group marked "Not a duplicate" is still counted.
 - "Download the comparison" saves `duplicate-trend.csv`: one row for each group shown, with its status, both group keys, the record counts and the rows.
@@ -238,7 +279,37 @@ The columns you match on are never picked this way. A conflict in a name or an e
 
 Columns left out are still filled from other rows when the kept record is empty. They are not counted in the preview, and not listed in the "Conflicting fields" column of `merged-records.csv`.
 
-"Download merged records" saves `merged-records.csv`: one row for each group shown, with the merged values, the kept row, the rows merged into it, the fields filled from other rows, the fields in conflict, and the fields chosen by a keep rule. Groups marked "Not a duplicate" are left out.
+"Download merged records" saves `merged-records.csv`: one row for each group shown, with the merged values, the kept row, the rows merged into it, the fields filled from other rows, the fields in conflict, and the fields chosen by a keep rule. Groups marked "Not a duplicate" are left out. To rename or reorder its columns, see "Columns of the merged records file" below.
+
+**Columns of the merged records file**
+
+Open "Columns of the merged records file" in the results to make `merged-records.csv` match the column names your CRM import expects.
+
+- Every column of your file has a line with a name box and two buttons. Type the name the column should be saved under. "Up" and "Down" move it one place. A name left blank keeps the name in the file.
+- Tick "Leave out the audit columns" to save the file without the eight columns this page adds in front: Group, Match, Decision, Kept row, Merged rows, Fields filled from other rows, Conflicting fields and Fields chosen by a keep rule. When they are kept they stay first, under those names.
+- Until you change something, the file is saved exactly as before: the eight audit columns, then the columns of your file under their own names in the file's order.
+- Every column of your file is always saved. The mapping renames and reorders. It does not drop a column of yours.
+- The page says how many columns are renamed and moved, and warns when two saved columns would have the same name, because most imports need every name once.
+- "Save column mapping" saves `merged-records-columns.json`. It holds the name each column has in the file, the name it is saved under, the order, and the audit choice. It holds nothing from your records.
+- "Load a column mapping (JSON)" puts a saved mapping on the file on screen. A column is found by the name it has in the file, capitals and outer spaces ignored, so the mapping still fits when the next export has its columns in another order. A column in the mapping that the file does not have is left out. A column of the file that the mapping does not list follows at the end under its own name. The page says how many of each there were.
+- A name is cut at 200 characters. A name that starts like a formula gets the same leading `'` as any other cell when the file is written.
+- Only `merged-records.csv` changes. The page, the other downloads and the names in "Conflicting fields" keep the names in your file.
+- The mapping is held in the page's memory. It is gone when you reload or load another file, so save it to keep it. There are no ready-made mappings for any one CRM: the names are the ones you type.
+
+A saved mapping looks like this, shortened here to two columns:
+
+```json
+{
+  "tool": "crm-dedupe-auditor",
+  "kind": "merged-records-columns",
+  "version": 1,
+  "dropAuditColumns": true,
+  "columns": [
+    { "from": "Account Name", "to": "Name" },
+    { "from": "Account ID", "to": "External ID" }
+  ]
+}
+```
 
 **Keep rules**
 
@@ -378,7 +449,7 @@ Drop an .xlsx file the same way as a CSV. It is unpacked in your browser, by thi
 
 **Large files**
 
-A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there, with the ignore list applied. The field fill rates are counted there too. For a file the page read itself, such as a workbook, the page hands the worker the full rows along with the values to compare. The page says so and keeps responding while it works. The worker is the page's own `worker.js`, running in the same tab on your device. If the browser will not start it, the page does the work itself and says first that it will not respond while it works. An .xlsx workbook is unpacked in the page and, at 20,000 records or more, compared in the worker.
+A CSV file of 2 MB or more is turned into rows in a background worker, and a file of 20,000 records or more is compared there, with the ignore list and the nickname list applied. The field fill rates are counted there too, and so is the preview of the match options. For a file the page read itself, such as a workbook, the page hands the worker the full rows along with the values to compare. The page says so and keeps responding while it works. The worker is the page's own `worker.js`, running in the same tab on your device. If the browser will not start it, the page does the work itself and says first that it will not respond while it works. An .xlsx workbook is unpacked in the page and, at 20,000 records or more, compared in the worker.
 
 The second file in step 4 and the earlier export in step 5 follow the same rule, in a second copy of the same worker: a CSV file of 2 MB or more is read there, and the matching or the comparison runs there when the two files together hold 20,000 records or more. The same 50 MB and 200,000 record limits hold for each file.
 
@@ -391,7 +462,12 @@ The second file in step 4 and the earlier export in step 5 follow the same rule,
 **What it does not do**
 
 - Loose fuzzy matching. The optional name check allows one typed character of difference and no more. `Harbor Logistics` and `Harbour Logistix` will not match on name.
-- Nicknames. `Bob` and `Robert` are different first names to this tool.
+- Nicknames, unless you switch them on. `Bob` and `Robert` are different first names until you tick the box, and then only names on your list are joined. The starter list is short and English. It does not know that `Tomas` may be `Tom`, and it leaves off short forms that stand for more than one name, such as `Alex`, `Chris`, `Pat` and `Sam`.
+- Nicknames in a company name or a full name. Only the first name column is compared through the list.
+- Telling which of two names a short form means. Two lines that share a name are joined into one.
+- The same nickname matching in the command line tool. The Dedupe CLI has no nickname option, so its groups can differ from this page's when nicknames are on.
+- Dropping one of your columns from the merged records file. The column mapping renames and reorders, and can leave out the audit columns only.
+- Ready-made column mappings for a named CRM. You type the names.
 - A name that ends in "& Co". `Acme & Co` is cleaned to `acme and`, because `&` becomes "and" before the ending "Co" is dropped. So it matches `Acme and Co` and `Acme & Company`, but not plain `Acme`.
 - Websites with letters outside plain English, such as `münchen.de`. They are not read as a website, so they never match on website. The form that starts with `xn--` is read.
 - Day-first dates. Dates are read the way your browser reads them, so `25/12/2023` cannot be read and `05/06/2024` is read as May 6. With the oldest or the newest record kept, a group where only some dates can be read picks among those, and the group says which rows were left out. A keep rule of newest or oldest settles nothing for such a group.
@@ -404,7 +480,7 @@ The second file in step 4 and the earlier export in step 5 follow the same rule,
 
 ## Security
 
-Your file never leaves your browser, and the browser enforces that. An .xlsx workbook is unpacked in the page under fixed limits, and anything odd is refused. Review decisions, the ignore list and what you search for are never stored. Every export is protected against spreadsheet formula injection. Details and how to verify it are in [SECURITY.md](SECURITY.md).
+Your file never leaves your browser, and the browser enforces that. An .xlsx workbook is unpacked in the page under fixed limits, and anything odd is refused. Review decisions, the ignore list, the nickname list, the column mapping and what you search for are never stored. A column mapping leaves the page only as a file you save yourself, and holds column names only. Every export is protected against spreadsheet formula injection. Details and how to verify it are in [SECURITY.md](SECURITY.md).
 
 ## Run the tests
 
@@ -425,17 +501,20 @@ node --test
 | `worker.js` | Reads and compares large files in the background, so the page stays usable |
 | `keys.js` | Makes each group's key and reads a saved decisions file |
 | `ignore.js` | Reads the ignore list and empties the ignored values before records are compared |
+| `nicknames.js` | Holds the starter nickname list, reads the list in the box, and swaps a listed first name for the name its line stands for before records are compared |
 | `health.js` | Measures how complete and clean each column is, and counts the fill rates inside and outside the duplicate groups |
 | `merge.js` | Works out the single record a merge would produce, applies the keep rules, builds the merge map, says why a record is the suggested one to keep, and finds the columns expected to differ |
 | `breakdown.js` | Counts duplicates for each value of a column, such as owner or source |
 | `review.js` | Searches and filters the groups, picks the groups a bulk decision applies to, remembers decisions for undo, and says which key presses are shortcuts |
 | `explain.js` | Says which cleaned values tied the records of a group, and writes the Markdown summary with every value from the file escaped |
 | `compare.js` | Lists every record of the first file a row of a second file matches, and compares the duplicate groups of two exports: new, resolved, changed and unchanged |
+| `preview.js` | Lists what a preview of the match options counts, and counts the groups and records one set of choices would give |
+| `outmap.js` | Renames and reorders the columns of the merged records file, leaves out the audit columns, and writes and reads the mapping as JSON |
 | `app.js` | Connects the page to the reader and the matching |
 | `sample.js` | Made-up records for the sample buttons: an account list, a lead list, and an earlier export of the accounts |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark |
-| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the field fill rates, the merge preview, the reason for each suggested record to keep, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the second file and its matched pairs, the comparison with an earlier export, the background worker, and the security promises |
+| `test/` | Tests for the CSV and .xlsx readers, the matching, the address matching, the second-list check, the data health check, the field fill rates, the merge preview, the reason for each suggested record to keep, the keep rules, the merge map, the group keys and decisions, the owner or source counts, the ignore list, the nickname list, the preview of the match options, the column mapping of the merged records file, the search and filters, the size filter, the keyboard shortcuts, bulk decisions and undo, the match explanations, the Markdown summary, the shared matching engine, the second file and its matched pairs, the comparison with an earlier export, the background worker, and the security promises |
 
 ## Want a database that stays clean?
 
