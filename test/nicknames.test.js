@@ -310,3 +310,27 @@ test("the page keeps nicknames off until ticked, outside the engine, and says th
 test("the nickname files have no long dashes", () => {
   for (const name of ["nicknames.js", "test/nicknames.test.js"]) assert.doesNotMatch(read(name), /[\u2013\u2014]/, `${name} has a long dash`);
 });
+
+test("the README shows the made-up contact list, and that list gives the figures the README states", () => {
+  const readme = read("README.md");
+  // The list sits in a code block right after the sentence that introduces it.
+  const shown = /here is a made-up one of 9 people, with Contact ID, First Name, Last Name, Company, Email and Phone columns:\n\n```\n([^`]+)\n```\n/.exec(readme);
+  assert.ok(shown, "the README has the contact list in a code block");
+  assert.equal(shown[1], CONTACTS);
+  const { rows, records } = load(shown[1]);
+  assert.equal(rows.length, 9);
+  const off = match.findDuplicates(records, {});
+  assert.deepEqual([off.stats.groups, off.stats.recordsInGroups], [1, 2]);
+  assert.deepEqual(off.groups[0].reasons.map((reason) => reason.label), ["Same phone"]);
+  assert.match(readme, /With nicknames off the page finds 1 group holding 2 records, by the shared phone number\./);
+  const applied = nicknames.apply(records, STARTER);
+  const on = match.findDuplicates(applied.records, {});
+  assert.deepEqual([on.stats.groups, on.stats.recordsInGroups, on.stats.strongGroups, applied.cells], [3, 6, 1, 4]);
+  assert.match(readme, /it finds 3 groups holding 6 records, 1 of them a strong match, and says "Nicknames on: 4 first names were compared as another name on the nickname list"/);
+  assert.ok(!rowsOf(on).includes("6,7"));
+  assert.equal(find(records, STARTER.concat(nicknames.read("Tom, Tomas").lines)).stats.groups, 4);
+  assert.match(readme, /Add the line `Tom, Tomas` and there are 4 groups\./);
+  // The full table of tools is the one list of them.
+  assert.doesNotMatch(readme, /More tools in this series/);
+  assert.equal(readme.match(/^## More free GTM tools$/gm).length, 1);
+});

@@ -47,7 +47,22 @@ Your file is read in your browser and never uploaded. No signup, no API keys, no
 
 Press **Try it with sample data** on the page to see it work on made-up records first. As an example, the sample has 27 records. With the columns the page picks, it finds 8 duplicate groups holding 16 records: 5 strong matches and 3 that need review. One of the 3 is two different companies in the same building, joined by their address alone. "Left out of conflicts" lists Account ID and Created Date. Group 1 says "Suggested keep: row 2. Most filled cells: 10 of 10, against 9 on row 4." Groups 7 and 8 are ties at 10 of 10, so each keeps the record that comes first and says so. Pick Account ID as the record ID column and the merge map has 8 rows, 3 of them in groups that need review, each with why its winner was chosen. Open "Field fill rates" and the page says "27 records: 16 in a duplicate group, 11 outside": Website is filled on 21 of 27 records (77.8%), on 14 of the 16 in a group (87.5%) and on 7 of the 11 outside (63.6%). Set the keep rule for Phone to "Newest record's value" and group 4 takes `555-010-0199` from row 16 over the kept row's `555-010-0106`, and its one conflict is settled. Type `Redfern Property Group` and `lanternfish.example` in the ignore list and the page says "2 values ignored" and finds 6 groups holding 12 records. Search for `boise` and 2 of the 8 groups are shown. Set the reason filter to "Phone" and 2 are shown. "Mark all shown strong matches as merge" marks the 5 strong matches, and one press of "Undo last decision" puts all 5 back. Every group in the sample is a pair, so the size filter shows all 8 under "2 records" and none under "3 to 5 records". Tick "Use keyboard shortcuts", press `j` twice and then `m`, and group 2 is marked "Merge" and the page says "Group 2: Merge." Press "Try it with a sample list" in step 4 and 4 of its 8 rows are already in the file, in 5 matched pairs: row 2 of the list matches rows 2 and 4 of the file. Press "Try it with a sample earlier export" in step 5 and the page says "Duplicates are growing: 6 groups in the earlier export, 8 now", with 3 new groups, 1 resolved, 1 changed and 4 unchanged. Press "Preview the match options" and the page says "Counted 9 options over 27 records": the choices now give 8 groups, 5 strong matches and 16 records in groups, similar names switched on would give 9 groups and 18 records ("1 more group, 2 more records"), the company email domain switched on gives "No change", and the name column switched off gives 7 groups, 4 strong matches and 14 records. Open "Columns of the merged records file", type `Name` for Account Name and `External ID` for Account ID, move Account ID down once and tick "Leave out the audit columns", and `merged-records.csv` starts with `Name,External ID,Website,Phone` in place of the eight audit columns and `Account ID,Account Name`.
 
-Nicknames need a contact list, so here is a made-up one of 9 people with First Name, Last Name, Company, Email and Phone columns. It holds `Bob Marsh` and `Robert Marsh` at one company with one phone number, `Liz Okafor` and `Elizabeth Okafor` at one company, `William Ashgrove` and `Bill Ashgrove` at one company, and `Tom Reyes` and `Tomas Reyes` at one company. With nicknames off the page finds 1 group holding 2 records, by the shared phone number. Tick "Also match nicknames in the first name column" and it finds 3 groups holding 6 records, 1 of them a strong match, and says "Nicknames on: 4 first names were compared as another name on the nickname list". Tom and Tomas stay apart, because that pair is not on the starter list. Add the line `Tom, Tomas` and there are 4 groups.
+Nicknames need a contact list, so here is a made-up one of 9 people, with Contact ID, First Name, Last Name, Company, Email and Phone columns:
+
+```
+Contact ID,First Name,Last Name,Company,Email,Phone
+C-1,Bob,Marsh,Harbor & Pine Logistics,bob.marsh@harborpine.example,555-010-0131
+C-2,Robert,Marsh,Harbor and Pine Logistics Inc.,,555-010-0131
+C-3,Liz,Okafor,Brightwell Analytics,liz@brightwell.example,555-010-0132
+C-4,Elizabeth,Okafor,Brightwell Analytics,,
+C-5,Tom,Reyes,Copperline Roofing,tom@copperline.example,555-010-0133
+C-6,Tomas,Reyes,Copperline Roofing,,555-010-0134
+C-7,Dana,Whitlock,Quill & Ledger Accounting,dana@quillledger.example,555-010-0135
+C-8,William,Ashgrove,Summit Row Coffee,will@summitrow.example,555-010-0136
+C-9,Bill,Ashgrove,Summit Row Coffee Co.,,555-010-0137
+```
+
+Save it as a .csv file and choose it on the page to follow along. It holds `Bob Marsh` and `Robert Marsh` at one company with one phone number, `Liz Okafor` and `Elizabeth Okafor` at one company, `William Ashgrove` and `Bill Ashgrove` at one company, and `Tom Reyes` and `Tomas Reyes` at one company. With nicknames off the page finds 1 group holding 2 records, by the shared phone number. Tick "Also match nicknames in the first name column" and it finds 3 groups holding 6 records, 1 of them a strong match, and says "Nicknames on: 4 first names were compared as another name on the nickname list". Tom and Tomas stay apart, because that pair is not on the starter list. Add the line `Tom, Tomas` and there are 4 groups.
 
 ## Use it
 
@@ -522,8 +537,6 @@ Finding duplicates is step one. Keeping them out takes merge rules, a choice of 
 
 - **Guidebook:** a step-by-step guide to CRM cleanup and duplicate prevention is in progress.
 - **Build it with me:** [start a conversation](https://seankhenry.com/?intent=project#contact).
-
-More tools in this series: [Speed-to-Lead Calculator](https://github.com/shenrydev/speed-to-lead-calculator).
 
 ## More free GTM tools
 
